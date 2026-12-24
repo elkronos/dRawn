@@ -1484,6 +1484,12 @@ domain_keys <- function(parts, by) {
     pop_key <- NULL
     labels <- group_label(levels(k))
   }
+  # The same labels with numbers as as.character() writes them, 1e+05, which
+  # `contrast` may use.
+  first <- match(seq_along(labels), key)
+  spelt <- group_label(do.call(paste, c(unname(lapply(by, function(b) {
+    as.character(parts$sample[[b]])[first]
+  })), sep = "\r")))
   # Rows with `y` missing, left out by `na_rm = TRUE`, belong to no domain,
   # so each domain is the rows of its `by` values with `y` present.
   use <- parts$respond %||% rep(TRUE, length(key))
@@ -1503,7 +1509,7 @@ domain_keys <- function(parts, by) {
     out
   }
   list(by = by, key = key, pop_key = pop_key, pop_pos = pop_pos,
-       labels = labels, levels_in = levels_in, blank = blank, pos = pos,
+       labels = labels, spelt = spelt, levels_in = levels_in, blank = blank, pos = pos,
        idx = unname(idx),
        aligned = !is.null(pop_key) && identical(pop_key[parts$rows], key))
 }
@@ -1843,6 +1849,7 @@ contrast_weights <- function(contrast, dom, y_name = NULL) {
   }
   shown <- dom$labels[dom$levels_in]
   at <- match(nm, shown)
+  at[is.na(at)] <- match(nm[is.na(at)], dom$spelt[dom$levels_in])
   if (anyNA(at)) {
     miss <- nm[is.na(at)]
     several <- length(miss) > 1L

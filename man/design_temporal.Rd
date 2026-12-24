@@ -79,9 +79,8 @@ first instant of its day: 01:00 where the change skips midnight, as in
 Santiago or Cairo, and the first of two midnights where it repeats one, as
 in the Azores. A string ending in \code{Z} or an offset such as \code{+01:00} keeps
 the instant it names, and so does one ending in \code{UTC} or \code{GMT}. A string
-with any other text after the time, such as \code{EST}, \code{Europe/Paris} or
-\code{p.m.}, counts as unparseable, since the text would change which instant
-it means; convert such a column with \code{\link[=as.POSIXct]{as.POSIXct()}} or lubridate first.
+with other text after the time, such as \code{EST}, \code{Europe/Paris} or \code{p.m.},
+counts as unparseable, since the text could change which instant it means; convert such a column with \code{\link[=as.POSIXct]{as.POSIXct()}} or lubridate first.
 
 \code{"seconds"}, \code{"minutes"} and \code{"hours"} are fixed durations counted from
 \code{from}, so hourly intervals ignore the clock change. \code{"days"} and

@@ -333,4 +333,26 @@ test_that("raw keys work, and whole doubles match counts named in full", {
   s <- draw(d, design_stratified("g", allocation = c("100000" = 2,
                                                      "200000" = 3)), seed = 1)
   expect_equal(as.integer(table(s$g)), 2:3)
+  # Names as table() and as.character() write them.
+  s <- draw(d, design_stratified("g", allocation = c(table(d$g)) - 2), seed = 1,
+            weights = TRUE)
+  expect_equal(as.integer(table(s$g)), c(3L, 3L))
+  s$y <- 1:6
+  gap <- function(nm) {
+    ht_mean(s, "y", by = "g", contrast = stats::setNames(c(1, -1), nm))$contrast
+  }
+  expect_equal(gap(c("1e+05", "2e+05")), gap(c("100000", "200000")))
+})
+
+test_that("Interval keys keep fractions of a second and missing values", {
+  at <- as.POSIXct("2024-01-01", tz = "UTC") + rep(c(0.25, 0.5), 5)
+  end <- as.POSIXct("2024-01-02", tz = "UTC")
+  d <- data.frame(id = 1:10)
+  d$end <- lubridate::interval(end - 86400, end + rep(c(0.25, 0.5), 5))
+  d$both <- lubridate::interval(at, at + 60)
+  for (col in c("end", "both")) {
+    expect_equal(nrow(draw(d, design_cluster(col, 1), seed = 1)), 5L, info = col)
+  }
+  d$end[1:2] <- lubridate::interval(NA, NA)
+  expect_error(draw(d, design_stratified("end", 4)), "missing stratum key")
 })

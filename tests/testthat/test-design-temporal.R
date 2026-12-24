@@ -512,6 +512,17 @@ test_that("a zone name after the time is read or refused, never dropped", {
            "2024-03-01T14", "20240301T143000Z", "2024-03-01 2:30:00pm")),
     c("2024-03-01 14:30:00", "2024-03-01 13:30:00", "2024-03-01 00:00:00",
       "2024-03-01 14:00:00", "2024-03-01 14:30:00", "2024-03-01 14:30:00"))
+  # Zones after a short time, and text that leaves the instant alone.
+  tokyo <- function(x) format(parse_time(x, "Asia/Tokyo", "t"), "%F %T",
+                              tz = "UTC")
+  expect_equal(
+    tokyo(c("2024-03-01 14:30 UTC", "2024-03-01 UTC", "2024-03-01T14:30-08",
+            "2024-03-01 10:00:00 utc",
+            "2024-03-01T10:00:00+01:00[Europe/Paris]", "2024-03-01 Fri",
+            "2024-03-01 10h00m00s")),
+    c("2024-03-01 14:30:00", "2024-03-01 00:00:00", "2024-03-01 22:30:00",
+      "2024-03-01 10:00:00", "2024-03-01 09:00:00", "2024-02-29 15:00:00",
+      "2024-03-01 01:00:00"))
 })
 
 test_that("an interval past the last date R knows is refused in words", {

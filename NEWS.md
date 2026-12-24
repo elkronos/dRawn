@@ -357,8 +357,9 @@
   joins `Suggests`, and a frame with such a column is refused without it.
 * **A time zone name after a timestamp was dropped.** `design_temporal()` read
   `"2024-03-01 23:30:00 EST"` as 23:30 in its own zone and `"1:30:00 p.m."` as
-  01:30. A trailing `UTC` or `GMT` is now read, and any other text after the
-  time makes the string unparseable.
+  01:30, and `"14:30-08"` as eight seconds past. A trailing `UTC`, `GMT` or
+  offset is now read, and other text that names a zone or half of the day
+  makes the string unparseable.
 * **`as_drawn()` accepted a reordered frame whose ids are long.** Numbers
   agreed to about eight digits, so ids of 11 digits or more, and date-times
   within 26 seconds, passed for one another. In one example the standard error

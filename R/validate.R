@@ -584,7 +584,23 @@ stack_values <- function(a, b) {
       (plain || (is.object(a) && identical(class(a), class(b))))) {
     return(c(a, b))
   }
+  # Text can spell a double as as.character() does, as names from table() do.
+  if (is.double(a) && !is.object(a)) b <- respell(b, a)
+  if (is.double(b) && !is.object(b)) a <- respell(a, b)
   c(key_label(a), key_label(b))
+}
+
+#' Text that names one of `numbers` as `as.character()` writes it, `1e+05`,
+#' written as `key_label()` writes it
+#' @noRd
+respell <- function(text, numbers) {
+  if (!is.character(text) && !is.factor(text)) return(text)
+  text <- as.character(text)
+  u <- unique(numbers)
+  at <- match(text, as.character(u))
+  hit <- !is.na(at) & !is.na(text)
+  text[hit] <- key_label(u)[at[hit]]
+  text
 }
 
 #' A classed key column's underlying values
@@ -593,14 +609,23 @@ stack_values <- function(a, b) {
 #' part of each value in its slots: a lubridate `Period` keeps its minutes and
 #' hours there and only the seconds as the vector, so `minutes(1)` and
 #' `minutes(2)` have the same underlying number. A `Period` gives its length in
-#' seconds, a `Duration` its underlying seconds, and any other its text.
+#' seconds, a `Duration` its underlying seconds, an `Interval` its start and
+#' length as a complex number, and any other its text.
 #'
 #' @noRd
 key_plain <- function(x) {
   if (isS4(x)) {
     if (methods::is(x, "Period")) return(lubridate::period_to_seconds(x))
     if (methods::is(x, "Duration")) return(as.numeric(x@.Data))
-    return(as.character(x))
+    if (methods::is(x, "Interval")) {
+      start <- as.numeric(lubridate::int_start(x))
+      out <- complex(real = start, imaginary = as.numeric(x@.Data))
+      out[is.na(start) | is.na(x@.Data)] <- NA
+      return(out)
+    }
+    out <- as.character(x)
+    out[is.na(x)] <- NA
+    return(out)
   }
   if (is.object(x) && is.atomic(x) && !inherits(x, "integer64")) {
     unclass(x)
@@ -657,7 +682,7 @@ key_label <- function(x) {
   if (inherits(x, "integer64")) return(int64_text(x))
   out <- as.character(x)
   if (is.double(x) && !is.object(x)) {
-    whole <- which(is.finite(x) & x == trunc(x) & abs(x) < 1e15)
+    whole <- which(is.finite(x) & x == trunc(x) & abs(x) < 2^53)
     out[whole] <- sprintf("%.0f", x[whole] + 0)
   }
   out

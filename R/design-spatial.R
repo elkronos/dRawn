@@ -457,7 +457,7 @@ region_outline <- function(design, data) {
 
 #' A ring in continuous longitudes, once for each turn that `range` reaches
 #'
-#' The ring itself when no copy of it reaches `range`.
+#' Once, as it is, when no copy of it reaches `range`.
 #'
 #' @noRd
 turned_copies <- function(ring, range) {
@@ -469,13 +469,16 @@ turned_copies <- function(ring, range) {
   y <- ring$y
   n <- length(x)
   if (abs(x[n] - x[1L]) > 180) {
-    pole <- if (mean(y) >= 0) 90 else -90
+    # The pole on the smaller side, which is the one s2 takes as inside.
+    lean <- sum(diff(x) * sin((y[-1L] + y[-n]) * pi / 360)) / (x[n] - x[1L])
+    pole <- if (lean >= 0) 90 else -90
     x <- c(x, x[n], x[1L])
     y <- c(y, pole, pole)
   }
-  turns <- c(-360, 0, 360)
+  turns <- ceiling((range[1L] - max(x)) / 360):floor((range[2L] - min(x)) / 360)
+  turns <- 360 * turns
   hit <- turns[min(x) + turns <= range[2L] & max(x) + turns >= range[1L]]
-  if (!length(hit)) return(list(ring))
+  if (!length(hit)) hit <- 0
   lapply(hit, function(by) list(x = x + by, y = y))
 }
 

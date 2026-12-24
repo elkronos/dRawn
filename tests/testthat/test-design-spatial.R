@@ -442,6 +442,18 @@ test_that("the outline surrounds the rows of a region past 180 degrees", {
   o <- region_outline(design_spatial(c("lon", "lat"), box(-178, -172), n = 1),
                       data.frame(lon = 170:190, lat = 0))
   expect_equal(range(o$x), c(182, 188))
+  # A box out of reach of the rows is laid out without a line across the map.
+  o <- region_outline(design_spatial(c("lon", "lat"), box(178, -178), n = 1),
+                      data.frame(lon = 0:20, lat = 0))
+  expect_equal(range(o$x), c(178, 182))
+  # A cap is closed along its pole, and covers every longitude of the rows.
+  lon <- (seq(330, 690, 30) + 180) %% 360 - 180
+  cap <- sf::st_sfc(sf::st_polygon(list(cbind(lon, 60))), crs = 4326)
+  o <- region_outline(design_spatial(c("lon", "lat"), cap, n = 1),
+                      data.frame(lon = c(-180, 180), lat = 0))
+  expect_lte(min(o$x, na.rm = TRUE), -180)
+  expect_gte(max(o$x, na.rm = TRUE), 180)
+  expect_equal(max(o$y, na.rm = TRUE), 90)
 })
 
 test_that("a region that crosses itself is refused in words", {
