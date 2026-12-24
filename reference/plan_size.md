@@ -66,7 +66,11 @@ plan_size(
   estimator you will report, rounded up, or from
   [`deff_cluster()`](https://elkronos.github.io/dRawn/reference/deff_cluster.md)
   (see "The corrections"). With `strata` it inflates the variance of the
-  stratified sample, as for clusters sampled within strata.
+  stratified sample, as for clusters sampled within strata, so it must
+  be measured against a stratified sample of rows. The design effect of
+  a pilot drawn within strata, by any design, is measured against a
+  simple random sample and already holds the gain from stratifying, so
+  its estimate is refused.
 
 - response:
 
@@ -127,7 +131,8 @@ plans a data frame (see "Several plans at once"). A plan holds:
 - `capped`:
 
   `TRUE` when only a census meets the margin, so `n` is every row of the
-  frame. A census meets any margin when everyone responds.
+  frame. A census meets any margin when everyone responds. `FALSE` when
+  `min_per_stratum` alone takes every stratum whole.
 
 - `short`:
 
@@ -154,8 +159,8 @@ plans a data frame (see "Several plans at once"). A plan holds:
 - `n_needed`:
 
   Rows that would reach the margin if everyone responded, two at least
-  as for `n_effective`. Equal to `n_effective` unless the whole frame is
-  drawn at a `response` below 1.
+  as for `n_effective`. Equal to `n_effective` unless `response` is
+  below 1 and the whole frame is drawn or `strata` are given.
 
 - `spread`:
 
@@ -270,8 +275,11 @@ row from one stratum as `n` grows, so the variance does not always fall
 with `n`, and the search checks each `n` from the first that could meet
 the margin.
 
-`response` divides `n` as without strata, and the rows to draw are split
-by the same rule. The split is returned as `allocation`, which
+With a `response` below 1, a stratum that is drawn whole cannot make up
+for the rows that do not answer, so the plan is the smallest `n` of
+`n_needed / response` or more that meets the margin with
+`response * n_h` rows back from each stratum. The split is returned as
+`allocation`, which
 [`design_stratified()`](https://elkronos.github.io/dRawn/reference/design_stratified.md)
 takes as the count for each stratum. Passing the plan as `n` instead
 lets the design split `n` again by its own rule and `min_per_stratum`,

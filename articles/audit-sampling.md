@@ -135,7 +135,7 @@ sample_summary(s)
 #>   design weights     1 to 124.4   (cv 1.44)
 #>   effective n        49.1  (Kish, from the weights alone)
 #>   certain rows       65  (65 above the threshold)
-#>   drawn              with seed 11, by drawn 0.2.0.9000 on 2026-11-18
+#>   drawn              with seed 11, by drawn 0.2.0.9000 on 2026-12-24
 ```
 
 `certain rows` counts the invoices taken with certainty and says why.
@@ -240,9 +240,10 @@ quantity.
 
 Audit practice has bounds built for this case — the Stringer bound and
 Bayesian methods, which the
-[`jfa`](https://cran.r-project.org/package=jfa) package implements. Two
-things help within a design-based analysis: a larger sample, which makes
-the estimate’s distribution more symmetric, and a lower one-sided level.
+[`jfa`](https://cran.r-project.org/package=jfa) package implements.
+Within a design-based analysis, what helps is a larger sample, which
+makes the estimate’s distribution more symmetric. Asking for a lower
+one-sided level does not: the coverage falls short of that level too.
 `drawn`’s part is the design and a design-based estimate; checking a
 bound this way before signing off against it is cheap, and this is the
 case that shows why it is worth doing.

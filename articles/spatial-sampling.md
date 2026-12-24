@@ -137,7 +137,7 @@ sample_summary(plots)
 #>   sampling fraction  0.0375
 #>   design weights     26.67 to 26.67   (cv 0)
 #>   effective n        60  (Kish, from the weights alone)
-#>   drawn              with seed 3, by drawn 0.2.0.9000 on 2026-11-18
+#>   drawn              with seed 3, by drawn 0.2.0.9000 on 2026-12-24
 ```
 
 After fieldwork, the total, and the mean per cell:

@@ -349,7 +349,7 @@ sample_summary(s)
 #>   sampling fraction  0.1
 #>   design weights     10 to 10   (cv 0)
 #>   effective n        60  (Kish, from the weights alone)
-#>   drawn              with seed 1, by drawn 0.2.0.9000 on 2026-11-18
+#>   drawn              with seed 1, by drawn 0.2.0.9000 on 2026-12-24
 #> 
 #>   by site:
 #>     group  drawn  in frame   rate
@@ -377,7 +377,7 @@ sample_summary(draw(invoices, window, seed = 1, weights = TRUE))
 #>   design weights     10 to 10   (cv 0)
 #>   effective n        28  (Kish, from the weights alone)
 #>   unreachable rows   320  (probability 0 under this design)
-#>   drawn              with seed 1, by drawn 0.2.0.9000 on 2026-11-18
+#>   drawn              with seed 1, by drawn 0.2.0.9000 on 2026-12-24
 #> 
 #>   by when:
 #>     group             drawn  in frame   rate
@@ -918,8 +918,10 @@ clustering costs no precision on average, and the design effect
 estimated from one sample can fall below 1 by chance, as it does below.
 With four clusters there are three degrees of freedom, and the interval
 uses t on three rather than the normal distribution. That is why it is
-so wide, and it is right to be: a normal interval here covers about 87%
-of the time where it claims 95%.
+so wide, and it is right to be: over every possible draw of four of
+these teams, a normal interval covers about 79% of the time where it
+claims 95%. The t interval covers about 90%, short of its claim because
+a few invoices are much larger than the rest.
 
 ``` r
 

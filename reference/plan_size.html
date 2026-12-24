@@ -116,7 +116,10 @@ total, on a pilot sample. <code>1</code> assumes simple random sampling. A numbe
 should come from <code><a href="deff.html">deff()</a></code> on the estimator you will report, rounded up,
 or from <code><a href="deff_cluster.html">deff_cluster()</a></code> (see "The corrections"). With <code>strata</code> it
 inflates the variance of the stratified sample, as for clusters sampled
-within strata.</p></dd>
+within strata, so it must be measured against a stratified sample of rows.
+The design effect of a pilot drawn within strata, by any design, is
+measured against a simple random sample and already holds the gain from
+stratifying, so its estimate is refused.</p></dd>
 
 
 <dt id="arg-response">response<a class="anchor" aria-label="anchor" href="#arg-response"></a></dt>
@@ -170,7 +173,8 @@ taken its share.</p></dd>
 <dt><code>capped</code></dt>
 <dd><p><code>TRUE</code> when only a census meets the margin, so <code>n</code> is
 every row of the frame. A census meets any margin when everyone
-responds.</p></dd>
+responds. <code>FALSE</code> when <code>min_per_stratum</code> alone takes every stratum
+whole.</p></dd>
 
 <dt><code>short</code></dt>
 <dd><p><code>TRUE</code> when a sample smaller than the frame would meet
@@ -195,7 +199,8 @@ mean or a total.</p></dd>
 <dt><code>n_needed</code></dt>
 <dd><p>Rows that would reach the margin if everyone
 responded, two at least as for <code>n_effective</code>. Equal to <code>n_effective</code>
-unless the whole frame is drawn at a <code>response</code> below 1.</p></dd>
+unless <code>response</code> is below 1 and the whole frame is drawn or <code>strata</code>
+are given.</p></dd>
 
 <dt><code>spread</code></dt>
 <dd><p>The standard deviation used, <code>sd</code>, or
@@ -293,8 +298,10 @@ stratum of one row in a frame of 200,000 its first row at <code>n</code> of abou
 row from one stratum as <code>n</code> grows, so the variance does not always fall
 with <code>n</code>, and the search checks each <code>n</code> from the first that could meet
 the margin.</p>
-<p><code>response</code> divides <code>n</code> as without strata, and the rows to draw are split
-by the same rule. The split is returned as <code>allocation</code>, which
+<p>With a <code>response</code> below 1, a stratum that is drawn whole cannot make up for
+the rows that do not answer, so the plan is the smallest <code>n</code> of
+<code>n_needed / response</code> or more that meets the margin with <code>response * n_h</code>
+rows back from each stratum. The split is returned as <code>allocation</code>, which
 <code><a href="design_stratified.html">design_stratified()</a></code> takes as the count for each stratum. Passing the
 plan as <code>n</code> instead lets the design split <code>n</code> again by its own rule and
 <code>min_per_stratum</code>, whose default there is 0, which can leave a small

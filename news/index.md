@@ -445,6 +445,70 @@
   where every start selects 2,000. Each dot now stands for a run of
   consecutive rows and is filled when any of them is selected, and the
   count under the title covers the whole frame.
+- **A quantile between two strata had a standard error of 0.** Where
+  every stratum lies wholly to one side of the estimate, or every
+  cluster has the same share of its rows at or below it, the estimated
+  variance of `F(q)` is 0 whatever the spread of `y`. The median of two
+  strata that do not overlap got an interval of no width that covered it
+  in about a tenth of samples.
+  [`ht_quantile()`](https://elkronos.github.io/dRawn/reference/ht_quantile.md)
+  now gives no standard error there and says why, as at the largest
+  sampled value.
+- **A stratified plan with `response` below 1 could miss its margin.**
+  `plan_size(strata =, response =)` divided `n` by `response` and split
+  it, but a stratum already drawn whole cannot be drawn from more
+  heavily. One Neyman plan of 576 rows needed 1,126. The margin is now
+  checked at the rows each stratum gives back, and `short` is set when
+  the whole frame misses it.
+- **[`frame_totals()`](https://elkronos.github.io/dRawn/reference/frame_totals.md)
+  totalled terms that
+  [`survey::calibrate()`](https://rdrr.io/pkg/survey/man/calibrate.html)
+  reads as other variables.** `scale(w)`, `poly(w, 2)` or
+  `I(w / max(w))` is worked out again from the sampled rows alone, so
+  calibrating to the frame’s totals gave wrong estimates. A term whose
+  value in a row depends on the other rows is refused.
+- **Strata and clusters keyed by a lubridate `Period` or `Interval` were
+  merged.** Only the seconds of a `Period` were read, so `minutes(1)`
+  and `minutes(2)` were one cluster, and intervals of one length were
+  one stratum.
+- **`integer64` columns were read as bit patterns.** Negative ids
+  counted as missing, so
+  [`design_cluster()`](https://elkronos.github.io/dRawn/reference/design_cluster.md)
+  gave their rows a probability of 0, and without bit64 loaded a
+  threshold or an amount compared as a tiny number. Keys are now
+  compared over all 64 bits and amounts read as numbers. bit64 joins
+  `Suggests`, and a frame with such a column is refused without it.
+- **A time zone name after a timestamp was dropped.**
+  [`design_temporal()`](https://elkronos.github.io/dRawn/reference/design_temporal.md)
+  read `"2024-03-01 23:30:00 EST"` as 23:30 in its own zone and
+  `"1:30:00 p.m."` as 01:30, and `"14:30-08"` as eight seconds past. A
+  trailing `UTC`, `GMT` or offset is now read, and other text that names
+  a zone or half of the day makes the string unparseable.
+- **[`as_drawn()`](https://elkronos.github.io/dRawn/reference/as_drawn.md)
+  accepted a reordered frame whose ids are long.** Numbers agreed to
+  about eight digits, so ids of 11 digits or more, and date-times within
+  26 seconds, passed for one another. In one example the standard error
+  went from 0.14 to 2.49. Whole numbers must now be equal, date-times
+  agree within a second and other numbers agree to about 12 digits. The
+  check of a sample saved by drawn 0.2.0 changed in the same way.
+- **A Horvitz-Thompson proportion of 1 could get an interval of no
+  width.** Whether it got the beta interval depended on
+  `sum(1 / pi) / N` coming out as exactly 1. It gets that interval at
+  every sample size.
+- **[`vcov()`](https://rdrr.io/r/stats/vcov.html) and
+  [`confint()`](https://rdrr.io/r/stats/confint.html) of a `by` table
+  could use another row’s values.** Rows were found by label, and two
+  domains can share one. Rows are now found by the values of the `by`
+  columns, a table made by
+  [`rbind()`](https://rdrr.io/r/base/cbind.html) is refused, and so is a
+  `contrast` that names a label two domains share.
+- **Tied strata were ranked by rounding error.** Largest-remainder
+  rounding compared fractions such as those of 1/3 and 13/3 exactly, so
+  the documented rule for ties did not hold in about 1 split in 200. A
+  few allocations move one row between strata, for the same seed.
+- **A multistage design over clusters of one row each was sent to the
+  jackknife,** which overstated its variance. A census of one systematic
+  row or of one cluster got no standard error where it is 0.
 
 ### Refusals and clearer errors
 
@@ -898,6 +962,47 @@
   said “No inclusion probability method for design type”. A draw method
   that drops columns of `data` is refused by the simulations, which
   counted it as drawing nothing.
+
+- `plan_size(strata =)` refuses a `deff` from a pilot drawn within
+  strata, by
+  [`design_stratified()`](https://elkronos.github.io/dRawn/reference/design_stratified.md)
+  or any other design. That design effect already holds the gain from
+  stratifying, which was counted twice.
+
+- [`plan_size()`](https://elkronos.github.io/dRawn/reference/plan_size.md)
+  no longer reports `capped` when `min_per_stratum` alone takes every
+  stratum whole.
+
+- [`ht_total()`](https://elkronos.github.io/dRawn/reference/ht_total.md)
+  and a `contrast` say why a standard error is 0 when `y` takes one
+  value in the sampled rows, as
+  [`ht_mean()`](https://elkronos.github.io/dRawn/reference/ht_mean.md)
+  did.
+
+- `tidy()` of a `by` table refuses a `by` column named as one of its
+  own.
+
+- A strata column named `sep` or `collapse` no longer breaks the
+  printout and plot of a design with counts, nor a raw key column the
+  draw.
+
+- [`design_multistage()`](https://elkronos.github.io/dRawn/reference/design_multistage.md)
+  names the rows `min_per_cluster` needs when their number passes 2^31,
+  [`design_temporal()`](https://elkronos.github.io/dRawn/reference/design_temporal.md)
+  an interval of billions of years, and
+  [`design_spatial()`](https://elkronos.github.io/dRawn/reference/design_spatial.md)
+  a `region` that crosses itself.
+
+- A design named by counts matches a stratum stored as the double
+  `100000`, and labels show it so, where they showed `1e+05`.
+
+- [`design_spatial()`](https://elkronos.github.io/dRawn/reference/design_spatial.md)
+  no longer repeats a message from sf at every draw under
+  `sf_use_s2(FALSE)`.
+
+- `plot(type = "map")` draws the outline of a region that crosses the
+  antimeridian around the rows inside it, and
+  `plot(type = "probability")` takes `log = "y"`.
 
 ### Behaviour changes
 
@@ -2029,6 +2134,15 @@
   0.1, with the same sample for a seed. A larger `n` gains less, because
   it makes more swaps and each costs what it did; `n = 20000` went from
   2.0 seconds to 0.8.
+- A `by` table no longer holds a matrix of every pair of domains, which
+  took 500 MB for 8,000 domains.
+  [`vcov()`](https://rdrr.io/r/stats/vcov.html) builds it when asked.
+- The variance of a stratified
+  [`design_weighted()`](https://elkronos.github.io/dRawn/reference/design_weighted.md)
+  or
+  [`design_spread()`](https://elkronos.github.io/dRawn/reference/design_spread.md)
+  takes time in proportion to the strata, where it grew with their
+  square.
 
 ### Handing off to survey
 

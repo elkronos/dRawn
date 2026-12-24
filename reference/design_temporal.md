@@ -98,7 +98,12 @@ one that happens twice takes its first occurrence, so a `Date` stands
 for the first instant of its day: 01:00 where the change skips midnight,
 as in Santiago or Cairo, and the first of two midnights where it repeats
 one, as in the Azores. A string ending in `Z` or an offset such as
-`+01:00` keeps the instant it names.
+`+01:00` keeps the instant it names, and so does one ending in `UTC` or
+`GMT`. A string with other text after the time, such as `EST`,
+`Europe/Paris` or `p.m.`, counts as unparseable, since the text could
+change which instant it means; convert such a column with
+[`as.POSIXct()`](https://rdrr.io/r/base/as.POSIXlt.html) or lubridate
+first.
 
 `"seconds"`, `"minutes"` and `"hours"` are fixed durations counted from
 `from`, so hourly intervals ignore the clock change. `"days"` and

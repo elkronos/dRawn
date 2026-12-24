@@ -170,8 +170,14 @@ standard error equal those of
 whose interval is also centred on `F(q)` rather than on `p`. They differ
 in these places:
 
-- At the largest sampled value survey gives an interval of no width and
-  a standard error of 0, where `ht_quantile()` gives none.
+- Where `F(q)` has an estimated variance of 0, survey gives an interval
+  of no width and a standard error of 0, and `ht_quantile()` gives none.
+  That happens at the largest sampled value, where the sampled rows of
+  every stratum lie wholly to one side of the estimate, as when the
+  median falls between two strata whose values do not overlap, and where
+  every cluster has the same share of its rows at or below it. A
+  certainty design that takes the largest values of `y` itself keeps the
+  standard error of 0 for a quantile among them, which is known exactly.
 
 - Where the interval for `F(q)` passes 0 or 1, survey gives `NaN` for
   that end and the standard error, where `ht_quantile()` gives `NA`.

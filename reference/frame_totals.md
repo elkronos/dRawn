@@ -32,7 +32,10 @@ frame_totals(sample, formula, table = FALSE)
   [`stats::model.frame()`](https://rdrr.io/r/stats/model.frame.html)
   reads it. A term with no frame column in it, as in `~ cutoff`, has no
   value for each row and is refused, and so is one that gives a single
-  value for the frame, such as `I(sum(w))`.
+  value for the frame, such as `I(sum(w))`, or whose value in a row
+  depends on the other rows, such as `scale(w)` or `poly(w, 2)`, since
+  `survey` would work it out again from the sample alone. Add such a
+  variable to the frame as a column before drawing.
 
 - table:
 

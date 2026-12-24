@@ -181,7 +181,10 @@ over the others. Each selected cluster then gives the same <code>m = n / n_clust
 <code>N_i</code> rows, has inclusion probability <code>pi_i * m / N_i</code>. When the measure
 is the cluster's row count and no cluster is certain, every row gets
 <code>n / N</code>: the design is self-weighting, with a fixed number of interviews
-per cluster.</p>
+per cluster. A selected cluster with fewer than <code>m</code> rows is taken whole and
+the rows it lacks come from the other selected clusters, so its rows'
+probabilities depend on the selection; such a frame can be drawn from, but
+<code>weights = TRUE</code> and <code><a href="inclusion_prob.html">inclusion_prob()</a></code> refuse it.</p>
 <p>The measure is a property of the cluster, so every row of a cluster must
 carry the same value; a cluster with two values is refused. <code>n</code> must be a
 multiple of <code>n_clusters</code>, and <code>allocation</code> must be <code>"equal"</code>.</p>

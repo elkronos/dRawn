@@ -62,13 +62,14 @@ a database table read without `ORDER BY`, holds other rows at those
 positions, and its strata and clusters would be wrong for the sample.
 Each column `data` shares with `frame` is therefore compared with the
 frame rows `.row` names, and a column whose values differ is refused.
-Numbers need to agree to about eight significant digits, fewer than a
-CSV file keeps, and a number read back from text, such as `"007"`, is
-compared as the number 7. Text such as `"T"`, `"F"`, `"t"` or `"f"` that
-a file gave back as a logical column is compared as `TRUE` or `FALSE`,
-as `readr::read_csv()` reads it. A date-time read back in another time
-zone agrees when it is the same instant or shows the same clock time,
-since `readr::read_csv()` and
+Numbers need to agree to about 12 significant digits, fewer than a CSV
+file keeps, whole numbers below 1e15 exactly, and date-times to within a
+second, and a number read back from text, such as `"007"`, is compared
+as the number 7. Text such as `"T"`, `"F"`, `"t"` or `"f"` that a file
+gave back as a logical column is compared as `TRUE` or `FALSE`, as
+`readr::read_csv()` reads it. A date-time read back in another time zone
+agrees when it is the same instant or shows the same clock time, since
+`readr::read_csv()` and
 [`data.table::fread()`](https://rdrr.io/pkg/data.table/man/fread.html)
 read the clock time a CSV file holds as UTC. A missing value on either
 side is not compared, so a frame column that fieldwork fills in is
@@ -173,7 +174,7 @@ sample_summary(back)
 #>   sampling fraction  0.2
 #>   design weights     5 to 5   (cv 0)
 #>   effective n        40  (Kish, from the weights alone)
-#>   rebuilt            by as_drawn() of drawn 0.2.0.9000 on 2026-11-18; the seed is not recorded
+#>   rebuilt            by as_drawn() of drawn 0.2.0.9000 on 2026-12-24; the seed is not recorded
 #> 
 #>   by site:
 #>     group  drawn  in frame   rate

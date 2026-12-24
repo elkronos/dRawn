@@ -133,7 +133,13 @@ gives the same `m = n / n_clusters` rows by simple random sampling, so a
 row of cluster `i`, of `N_i` rows, has inclusion probability
 `pi_i * m / N_i`. When the measure is the cluster's row count and no
 cluster is certain, every row gets `n / N`: the design is
-self-weighting, with a fixed number of interviews per cluster.
+self-weighting, with a fixed number of interviews per cluster. A
+selected cluster with fewer than `m` rows is taken whole and the rows it
+lacks come from the other selected clusters, so its rows' probabilities
+depend on the selection; such a frame can be drawn from, but
+`weights = TRUE` and
+[`inclusion_prob()`](https://elkronos.github.io/dRawn/reference/inclusion_prob.md)
+refuse it.
 
 The measure is a property of the cluster, so every row of a cluster must
 carry the same value; a cluster with two values is refused. `n` must be

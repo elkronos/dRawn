@@ -84,7 +84,10 @@ not a column of the frame, such as <code>cutoff</code> in <code>~ I(w &gt; cutof
 read from the environment of <code>formula</code>, as <code><a href="https://rdrr.io/r/stats/model.frame.html" class="external-link">stats::model.frame()</a></code>
 reads it. A term with no frame column in it, as in <code>~ cutoff</code>, has no
 value for each row and is refused, and so is one that gives a single
-value for the frame, such as <code>I(sum(w))</code>.</p></dd>
+value for the frame, such as <code>I(sum(w))</code>, or whose value in a row
+depends on the other rows, such as <code>scale(w)</code> or <code>poly(w, 2)</code>, since
+<code>survey</code> would work it out again from the sample alone. Add such a
+variable to the frame as a column before drawing.</p></dd>
 
 
 <dt id="arg-table">table<a class="anchor" aria-label="anchor" href="#arg-table"></a></dt>
