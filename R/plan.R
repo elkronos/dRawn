@@ -750,8 +750,8 @@ plan_deff <- function(deff, target, with_strata = FALSE) {
       stop("`deff` comes from a pilot drawn within strata, and ",
            "`strata` is given. That design effect is measured against a simple ",
            "random sample, so it already holds the gain from stratifying, ",
-           "which `strata` would count a second time. Leave `deff` out, or leave out `strata` and ",
-           "give the overall `sd` or `p`.", call. = FALSE)
+           "which `strata` would count a second time. Leave `deff` out, ",
+           "or leave out `strata` and give the overall `sd` or `p`.", call. = FALSE)
     }
     if (inherits(deff, "drawn_mean") && target == "total") {
       stop("`deff` is a mean from ht_mean(), and `target` is \"total\". ",
