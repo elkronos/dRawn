@@ -2593,6 +2593,7 @@ finish_estimate <- function(est, var_out, parts, level, df, what, class,
               level = level, alternative = alternative, df = df, n = n,
               n_random = sum(!is_certain(parts$pi)),
               ci_scale = ci$scale, design = design_type(parts$design),
+              stratified = in_strata(parts$design),
               deff = if (is.null(y)) NA_real_ else
                 deff_value(v, y, parts$pi, parts$reach, n, what, divide_by),
               method = var_out$method %||% "analytic", note = note,

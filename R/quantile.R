@@ -68,9 +68,12 @@
 #'
 #' * Where `F(q)` has an estimated variance of 0, survey gives an interval of
 #'   no width and a standard error of 0, and `ht_quantile()` gives none. That
-#'   happens at the largest sampled value, and where every stratum or cluster
-#'   has the same share of its sampled rows at or below the estimate, as when
-#'   the median falls between two strata whose values do not overlap.
+#'   happens at the largest sampled value, where the sampled rows of every
+#'   stratum lie wholly to one side of the estimate, as when the median falls
+#'   between two strata whose values do not overlap, and where every cluster
+#'   has the same share of its rows at or below it. A certainty design that
+#'   takes the largest values of `y` itself keeps the standard error of 0 for
+#'   a quantile among them, which is known exactly.
 #' * Where the interval for `F(q)` passes 0 or 1, survey gives `NaN` for
 #'   that end and the standard error, where `ht_quantile()` gives `NA`.
 #' * For a `p`, or an end of the interval for `F(q)`, below the share of the
@@ -342,12 +345,13 @@ quantile_cells <- function(parts, dom, probs, variance, level, df, ctx) {
       frame <- if (is.null(dom)) TRUE else domain_frame(dom, j)
       # At the largest value the residuals are 0 and so is the variance,
       # however `y` is spread, unless the domain is a census. The same holds
-      # where every stratum or cluster has one share of its rows at or below
-      # the estimate, as strata that lie wholly to one side of it do. `F(q)`
+      # where every stratum lies wholly to one side of the estimate, or every
+      # cluster has one share of its rows at or below it. `F(q)`
       # is a share, so a standard error below 1e-9 is a computed 0.
       still <- variance != "none" && is.finite(v$variance) &&
         (fit$cdf >= 1 || abs(v$variance) < 1e-18) &&
-        !certain_domain(parts, frame)
+        !certain_domain(parts, frame) &&
+        !(is.null(dom) && certain_tail(parts, fit$q, n_hat[j]))
       top <- still && fit$cdf >= 1
       flat <- still && !top
       if (still) v <- list(variance = NA_real_, method = "none", note = NULL)
@@ -476,6 +480,23 @@ top_note <- function(labels = NULL) {
          "in ", if (several) "their domains" else "its domain", ", ", core)
 }
 
+#' Whether a quantile lies among rows a certainty design took by `y` itself
+#'
+#' Every row the sample left out is then below the threshold and so below
+#' `q`, and `F(q)` is exact once the weights add up to the frame.
+#'
+#' @noRd
+certain_tail <- function(parts, q, n_hat) {
+  design <- parts$design
+  if (!inherits(design, "drawn_design_certainty") ||
+        !identical(design$above, parts$y_name) || q < design$threshold) {
+    return(FALSE)
+  }
+  pi_all <- frame_pi(parts)
+  !is.null(pi_all) && !anyNA(pi_all) &&
+    abs(n_hat - sum(reachable(pi_all))) < 1e-6
+}
+
 #' Why a quantile where `F(q)` has a variance of 0 has no standard error
 #' @noRd
 flat_cdf_note <- function(labels = NULL) {
@@ -483,9 +504,9 @@ flat_cdf_note <- function(labels = NULL) {
          "at ", if (is.null(labels)) "the estimate" else {
            paste0("the estimate", if (length(labels) > 1L) "s", " for ",
                   quote_labels(labels))
-         }, ", since every stratum or cluster has the same share of its ",
-         "sampled rows at or below it, as where strata lie wholly to one side ",
-         "of it. That says nothing about the spread of `y` there, so the ",
+         }, ", as where every stratum lies wholly to one side of it or ",
+         "every cluster has the same share of its rows at or below it. ",
+         "That says nothing about the spread of `y` there, so the ",
          "Woodruff interval would have no width and none is given. A nearby ",
          "`probs` inside a stratum has one.")
 }

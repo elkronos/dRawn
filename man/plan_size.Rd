@@ -43,9 +43,9 @@ should come from \code{\link[=deff]{deff()}} on the estimator you will report, r
 or from \code{\link[=deff_cluster]{deff_cluster()}} (see "The corrections"). With \code{strata} it
 inflates the variance of the stratified sample, as for clusters sampled
 within strata, so it must be measured against a stratified sample of rows.
-A stratified pilot's own design effect is measured against a simple random
-sample and already holds the gain from stratifying, so its estimate is
-refused.}
+The design effect of a pilot drawn within strata, by any design, is
+measured against a simple random sample and already holds the gain from
+stratifying, so its estimate is refused.}
 
 \item{response}{Expected response rate, between 0 and 1.}
 

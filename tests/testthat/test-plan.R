@@ -1065,3 +1065,33 @@ test_that("a floor that takes every stratum whole is not a needed census", {
   tight <- plan_size(1e-6, strata = data.frame(g = c("a", "b"), N = 2, sd = 1))
   expect_true(tight$capped)
 })
+
+test_that("a pilot drawn within strata by any design is refused with strata", {
+  pop <- data.frame(h = rep(c("a", "b"), c(400, 600)), w = 1:1000 %% 7 + 1)
+  pop$y <- 10 * (pop$h == "b") + (1:1000 * 13) %% 11
+  st <- data.frame(h = c("a", "b"), N = c(40, 60), sd = c(5, 10))
+  pilots <- list(
+    design_weighted("w", n = 50, method = "systematic", strata = "h"),
+    design_spread("y", n = 50, strata = "h"),
+    design_certainty("w", 7, design_stratified("h", n = 50)))
+  for (d in pilots) {
+    m <- ht_mean(draw(pop, d, seed = 1, weights = TRUE), "y")
+    expect_error(plan_size(1, strata = st, deff = m), "count a second time")
+  }
+  m <- ht_mean(draw(pop, design_simple(50), seed = 1, weights = TRUE), "y")
+  expect_silent(plan_size(1, strata = st, deff = m))
+})
+
+test_that("a plan taken whole by non-response does not blame the floor", {
+  st <- data.frame(h = letters[1:4], N = c(36, 52, 18, 51),
+                   sd = c(11.41, 23.71, 4.22, 7.2))
+  p <- plan_size(2.86, strata = st, allocation = "equal",
+                 min_per_stratum = 1, response = 0.5)
+  expect_equal(p$n, 157)
+  out <- paste(capture.output(print(p)), collapse = " ")
+  expect_no_match(out, "min_per_stratum")
+  expect_match(out, "At 50% response this margin")
+  floor <- plan_size(20, strata = st, min_per_stratum = 60)
+  expect_match(paste(capture.output(print(floor)), collapse = " "),
+               "min_per_stratum")
+})

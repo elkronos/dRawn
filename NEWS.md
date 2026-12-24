@@ -333,8 +333,8 @@
   dot now stands for a run of consecutive rows and is filled when any of
   them is selected, and the count under the title covers the whole frame.
 * **A quantile between two strata had a standard error of 0.** Where every
-  stratum or cluster has the same share of its sampled rows at or below the
-  estimate, the estimated variance of `F(q)` is 0 whatever the spread of `y`.
+  stratum lies wholly to one side of the estimate, or every cluster has the
+  same share of its rows at or below it, the estimated variance of `F(q)` is 0 whatever the spread of `y`.
   The median of two strata that do not overlap got an interval of no width
   that covered it in about a tenth of samples. `ht_quantile()` now gives no
   standard error there and says why, as at the largest sampled value.
@@ -654,8 +654,9 @@
   points to `inclusion_prob(simulate = TRUE)`, where it said "No inclusion
   probability method for design type". A draw method that drops columns of
   `data` is refused by the simulations, which counted it as drawing nothing.
-* `plan_size(strata =)` refuses a `deff` from a stratified pilot. That design
-  effect already holds the gain from stratifying, which was counted twice.
+* `plan_size(strata =)` refuses a `deff` from a pilot drawn within strata, by
+  `design_stratified()` or any other design. That design effect already holds the
+  gain from stratifying, which was counted twice.
 * `plan_size()` no longer reports `capped` when `min_per_stratum` alone takes
   every stratum whole.
 * `ht_total()` and a `contrast` say why a standard error is 0 when `y` takes

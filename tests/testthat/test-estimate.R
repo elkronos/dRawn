@@ -1508,3 +1508,16 @@ test_that("a quantile between strata has no zero-width interval", {
   all_in <- draw(d, design_stratified("g", n = 400), weights = TRUE)
   expect_equal(ht_quantile(all_in, "y")$se, 0)
 })
+
+test_that("a quantile among rows taken with certainty by y is exact", {
+  f <- data.frame(amt = c(1:380 / 10, 100 + 1:20), other = 1:400)
+  f$k <- rep(1:2, 200)
+  s <- draw(f, design_certainty("amt", 50, design_simple(40)), seed = 1,
+            weights = TRUE)
+  q <- ht_quantile(s, "amt", 0.97)
+  expect_equal(unname(coef(q)), 108)
+  expect_equal(q$se, 0)
+  # Another variable's quantile, or one below the threshold, is estimated.
+  expect_gt(ht_quantile(s, "amt", 0.5)$se, 0)
+  expect_true(is.na(ht_quantile(s, "other", 1)$se))
+})

@@ -72,9 +72,9 @@
 #'   or from [deff_cluster()] (see "The corrections"). With `strata` it
 #'   inflates the variance of the stratified sample, as for clusters sampled
 #'   within strata, so it must be measured against a stratified sample of rows.
-#'   A stratified pilot's own design effect is measured against a simple random
-#'   sample and already holds the gain from stratifying, so its estimate is
-#'   refused.
+#'   The design effect of a pilot drawn within strata, by any design, is
+#'   measured against a simple random sample and already holds the gain from
+#'   stratifying, so its estimate is refused.
 #' @param response Expected response rate, between 0 and 1.
 #' @param target `"mean"`, `"proportion"` or `"total"`. For `"total"` the
 #'   margin is on the population total and `N` must be finite.
@@ -741,15 +741,16 @@ strata_size <- function(st, bound, response = 1, from = 0) {
 #' is left to `plan_size()`'s own check.
 #'
 #' @noRd
-plan_deff <- function(deff, target, in_strata = FALSE) {
+plan_deff <- function(deff, target, with_strata = FALSE) {
   na_fix <- paste0("Use a pilot that has a variance, or a design effect from ",
                    "a similar survey.")
   if (inherits(deff, c("drawn_mean", "drawn_ht"))) {
-    if (in_strata && identical(deff[["design"]], "stratified")) {
-      stop("`deff` comes from a stratified pilot, and `strata` is given. That ",
-           "design effect is measured against a simple random sample, so it ",
-           "already holds the gain from stratifying, which `strata` would ",
-           "count a second time. Leave `deff` out, or leave out `strata` and ",
+    if (with_strata && (isTRUE(deff[["stratified"]]) ||
+                        identical(deff[["design"]], "stratified"))) {
+      stop("`deff` comes from a pilot drawn within strata, and ",
+           "`strata` is given. That design effect is measured against a simple ",
+           "random sample, so it already holds the gain from stratifying, ",
+           "which `strata` would count a second time. Leave `deff` out, or leave out `strata` and ",
            "give the overall `sd` or `p`.", call. = FALSE)
     }
     if (inherits(deff, "drawn_mean") && target == "total") {
@@ -852,6 +853,10 @@ print.drawn_plan <- function(x, ...) {
            "which would need more rows than the frame holds. Every row is ",
            "drawn, and the margin achieved will be wider than the one asked ",
            "for.")
+  } else if (by_strata && x$n >= x$N && x$n_needed < x$N &&
+             sum(pmin(x$min_per_stratum, x$strata$N)) < x$N) {
+    paste0("At ", format(100 * x$response), "% response this margin needs ",
+           "every row to be drawn.")
   } else if (by_strata && x$n >= x$N) {
     paste0("`min_per_stratum` takes every stratum whole, so every row is ",
            "drawn. Fewer rows would meet this margin with a lower floor.")
