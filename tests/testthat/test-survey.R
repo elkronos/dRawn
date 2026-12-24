@@ -1260,3 +1260,17 @@ test_that("frame_totals() refuses what it cannot total", {
   expect_equal(frame_totals(s, ~1), c(`(Intercept)` = 30))
   expect_error(frame_totals(d, ~id), "does not carry its design")
 })
+
+test_that("frame_totals() refuses a term that changes with the rows", {
+  d <- data.frame(w = (1:300 * 37) %% 101 + 1, g = rep(letters[1:3], 100))
+  s <- draw(d, design_simple(40), seed = 1, weights = TRUE)
+  for (f in list(~scale(w), ~poly(w, 2), ~I(w / max(w)), ~I(w > median(w)),
+                 ~cut(w, 3))) {
+    expect_error(frame_totals(s, f), "depends on the other rows",
+                 info = deparse(f))
+  }
+  for (f in list(~w + I(w^2), ~log(w), ~g, ~factor(g), ~w:g,
+                 ~cut(w, c(0, 50, 200)))) {
+    expect_true(all(is.finite(frame_totals(s, f))), info = deparse(f))
+  }
+})

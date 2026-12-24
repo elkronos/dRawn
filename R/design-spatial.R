@@ -213,7 +213,18 @@ spatial_inside <- function(design, data) {
   data_sf <- sf::st_as_sf(data.frame(x = x[ok], y = y[ok]),
                           coords = c("x", "y"), crs = pts$crs)
   out <- rep(FALSE, nrow(data))
-  out[ok] <- lengths(sf::st_intersects(data_sf, region)) > 0L
+  # sf says at every call that it treats longitude/latitude as planar under
+  # sf_use_s2(FALSE), which is the caller's choice, and that it drops a Z.
+  hits <- tryCatch(suppressMessages(sf::st_intersects(data_sf, region)),
+                   error = function(e) {
+    if (all(sf::st_is_valid(region) %in% TRUE)) stop(e)
+    stop("`region` is not valid geometry, so which rows it holds cannot be ",
+         "worked out (", conditionMessage(e), "). An edge that crosses ",
+         "another is the usual cause; repair the region with ",
+         "sf::st_make_valid().",
+         call. = FALSE)
+  })
+  out[ok] <- lengths(hits) > 0L
   out
 }
 
@@ -273,7 +284,7 @@ coordinate_columns <- function(data, cols, arg, time = FALSE) {
     } else if (time && inherits(col, "POSIXt")) {
       col <- as.numeric(as.POSIXct(col))
     }
-    stats::setNames(list(col), nm)
+    stats::setNames(list(plain_number(col)), nm)
   })
   do.call(c, out)
 }
@@ -407,6 +418,12 @@ check_region_type <- function(g, arg) {
 #' geometry, or with projected coordinates, the edges are the straight lines
 #' between the corners.
 #'
+#' A ring of arcs that crosses the antimeridian is laid out in continuous
+#' longitudes, 178 to 182 rather than 178 to -178, and drawn again a full
+#' turn east and west wherever that copy reaches the longitudes of `data`,
+#' so it surrounds the rows inside it whichever way they are written. A ring
+#' around a pole is closed along the pole.
+#'
 #' The vertices are placed here rather than by sf::st_segmentize(), which
 #' needs the lwgeom package for longitude/latitude geometry, and follow the
 #' sphere's great circles, as s2's edges do, where lwgeom follows the
@@ -426,11 +443,40 @@ region_outline <- function(design, data) {
     y <- unname(cs[i, "Y"])
     if (arcs) great_circle_path(x, y, km = 50) else list(x = x, y = y)
   })
+  if (arcs) {
+    lon <- spatial_points(design, data)$x
+    parts <- do.call(c, lapply(unname(parts), turned_copies,
+                               range = range(lon[is.finite(lon)])))
+  }
   gap <- function(v) v[-length(v)]
   list(x = gap(unlist(lapply(parts, function(p) c(p$x, NA)),
                       use.names = FALSE)),
        y = gap(unlist(lapply(parts, function(p) c(p$y, NA)),
                       use.names = FALSE)))
+}
+
+#' A ring in continuous longitudes, once for each turn that `range` reaches
+#'
+#' The ring itself when no copy of it reaches `range`.
+#'
+#' @noRd
+turned_copies <- function(ring, range) {
+  dx <- diff(ring$x)
+  x <- ring$x[1L] + c(0, cumsum(dx - 360 * round(dx / 360)))
+  # Vertices that needed no turn keep their exact values.
+  same <- abs(x - ring$x) < 1e-6
+  x[same] <- ring$x[same]
+  y <- ring$y
+  n <- length(x)
+  if (abs(x[n] - x[1L]) > 180) {
+    pole <- if (mean(y) >= 0) 90 else -90
+    x <- c(x, x[n], x[1L])
+    y <- c(y, pole, pole)
+  }
+  turns <- c(-360, 0, 360)
+  hit <- turns[min(x) + turns <= range[2L] & max(x) + turns >= range[1L]]
+  if (!length(hit)) return(list(ring))
+  lapply(hit, function(by) list(x = x + by, y = y))
 }
 
 #' Vertices along the great-circle arcs between consecutive points

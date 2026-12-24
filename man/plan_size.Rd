@@ -42,7 +42,10 @@ total, on a pilot sample. \code{1} assumes simple random sampling. A number
 should come from \code{\link[=deff]{deff()}} on the estimator you will report, rounded up,
 or from \code{\link[=deff_cluster]{deff_cluster()}} (see "The corrections"). With \code{strata} it
 inflates the variance of the stratified sample, as for clusters sampled
-within strata.}
+within strata, so it must be measured against a stratified sample of rows.
+A stratified pilot's own design effect is measured against a simple random
+sample and already holds the gain from stratifying, so its estimate is
+refused.}
 
 \item{response}{Expected response rate, between 0 and 1.}
 
@@ -81,7 +84,8 @@ at least two when the frame has two rows or more.}
 taken its share.}
 \item{\code{capped}}{\code{TRUE} when only a census meets the margin, so \code{n} is
 every row of the frame. A census meets any margin when everyone
-responds.}
+responds. \code{FALSE} when \code{min_per_stratum} alone takes every stratum
+whole.}
 \item{\code{short}}{\code{TRUE} when a sample smaller than the frame would meet
 the margin if everyone responded, but not at this \code{response} rate,
 so \code{n} is the whole frame and the margin achieved will be wider than
@@ -96,7 +100,8 @@ number used, also when an estimate was passed.}
 mean or a total.}
 \item{\code{n_needed}}{Rows that would reach the margin if everyone
 responded, two at least as for \code{n_effective}. Equal to \code{n_effective}
-unless the whole frame is drawn at a \code{response} below 1.}
+unless \code{response} is below 1 and the whole frame is drawn or \code{strata}
+are given.}
 \item{\code{spread}}{The standard deviation used, \code{sd}, or
 \code{sqrt(p * (1 - p))} for a proportion. \code{NA} with \code{strata}.}
 }
@@ -198,8 +203,10 @@ row from one stratum as \code{n} grows, so the variance does not always fall
 with \code{n}, and the search checks each \code{n} from the first that could meet
 the margin.
 
-\code{response} divides \code{n} as without strata, and the rows to draw are split
-by the same rule. The split is returned as \code{allocation}, which
+With a \code{response} below 1, a stratum that is drawn whole cannot make up for
+the rows that do not answer, so the plan is the smallest \code{n} of
+\code{n_needed / response} or more that meets the margin with \code{response * n_h}
+rows back from each stratum. The split is returned as \code{allocation}, which
 \code{\link[=design_stratified]{design_stratified()}} takes as the count for each stratum. Passing the
 plan as \code{n} instead lets the design split \code{n} again by its own rule and
 \code{min_per_stratum}, whose default there is 0, which can leave a small

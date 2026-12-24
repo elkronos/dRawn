@@ -312,6 +312,27 @@ same_prob <- function(a, b) {
   both_na | (!is.na(close) & close)
 }
 
+#' Do two columns' numbers agree, element by element?
+#'
+#' Whole numbers below 1e15, such as ids, must be equal, since a CSV file
+#' keeps all their digits and a relative tolerance would take neighbouring
+#' long ids for one another. Other numbers agree to about 12 significant
+#' digits. `within`, for date-times, is the difference in seconds below which
+#' two agree, since a file can drop fractions of a second.
+#'
+#' @noRd
+same_number <- function(a, b, within = NULL) {
+  gap <- abs(a - b)
+  close <- if (is.null(within)) {
+    whole <- a == trunc(a) & b == trunc(b) & pmax(abs(a), abs(b)) < 1e15
+    !whole & gap <= 1e-12 * pmax(abs(a), abs(b))
+  } else {
+    gap < within
+  }
+  agree <- a == b | (is.finite(a) & is.finite(b) & close)
+  (is.na(a) & is.na(b)) | (!is.na(agree) & agree)
+}
+
 #' Refuse a `.prob` column that is not the one draw() set
 #'
 #' ht_total() and ht_mean() divide by `.prob`, and as_svydesign() gives it to
@@ -521,7 +542,7 @@ identifies_rows <- function(x) {
 #'
 #' @noRd
 same_values <- function(a, b) {
-  agree <- if (is.numeric(a)) same_prob(a, b) else a == b
+  agree <- if (is.numeric(a)) same_number(a, b) else a == b
   all((!is.na(agree) & agree) | (is.na(a) & is.na(b)))
 }
 
@@ -633,7 +654,8 @@ sample_rows <- function(sample, drawn, N, arg) {
 #' positions, and its strata and clusters would be wrong for the sample. Each
 #' column `data` shares with `frame` is therefore compared with the frame rows
 #' `.row` names, and a column whose values differ is refused. Numbers need to
-#' agree to about eight significant digits, fewer than a CSV file keeps, and a
+#' agree to about 12 significant digits, fewer than a CSV file keeps, whole
+#' numbers below 1e15 exactly, and date-times to within a second, and a
 #' number read back from text, such as `"007"`, is compared as the number 7.
 #' Text such as `"T"`, `"F"`, `"t"` or `"f"` that a file gave back as a logical
 #' column is compared as `TRUE` or `FALSE`, as `readr::read_csv()` reads it. A
@@ -1034,8 +1056,8 @@ check_row_values <- function(data, frame, rows, design) {
 #' Do two columns hold the same values, row by row?
 #'
 #' `a` is a column of `data` as read back and `b` the frame's column on the same
-#' rows. Numbers and logical values are compared as numbers, with the tolerance
-#' of `same_prob()`, since a CSV file keeps 15 significant digits. A number that
+#' rows. Numbers and logical values are compared as numbers, as
+#' `same_number()` does, since a CSV file keeps 15 significant digits. A number that
 #' came back as text, such as an id written `"007"`, is compared as a number
 #' too, and other text and factors as text. Text such as `"T"`, `"F"`, `"t"` or
 #' `"f"` that came back as a logical column is compared as `TRUE` or `FALSE`,
@@ -1052,9 +1074,14 @@ check_row_values <- function(data, frame, rows, design) {
 row_values_agree <- function(a, b) {
   v <- comparable_values(a, b)
   if (is.null(v)) return(NULL)
-  agree <- if (is.numeric(v$a)) same_prob(v$a, v$b) else v$a == v$b
+  within <- if (inherits(a, "POSIXct") && inherits(b, "POSIXct")) 1
+  agree <- if (is.numeric(v$a)) {
+    same_number(v$a, v$b, within)
+  } else {
+    v$a == v$b
+  }
   if (other_time_zones(a, b)) {
-    agree <- agree | same_prob(as.numeric(a), as.numeric(b))
+    agree <- agree | same_number(as.numeric(a), as.numeric(b), within)
   }
   agree
 }
@@ -1070,6 +1097,12 @@ comparable_values <- function(a, b) {
   if (!is.atomic(a) || !is.atomic(b) || !is.null(dim(a)) ||
       !is.null(dim(b))) {
     return(NULL)
+  }
+  wide <- c(inherits(a, "integer64"), inherits(b, "integer64"))
+  if (all(wide)) return(list(a = int64_text(a), b = int64_text(b)))
+  if (any(wide)) {
+    a <- plain_number(a)
+    b <- plain_number(b)
   }
   classed <- function(x) is.object(x) && !is.factor(x)
   if (classed(a) || classed(b)) {

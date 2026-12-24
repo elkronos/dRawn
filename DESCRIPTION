@@ -36,9 +36,11 @@ Imports:
     graphics,
     grDevices,
     lubridate (>= 1.9.0),
+    methods,
     stats,
     utils
 Suggests:
+    bit64,
     data.table,
     generics,
     sampling,

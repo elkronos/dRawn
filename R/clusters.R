@@ -32,10 +32,8 @@ cluster_codes <- function(labels) {
 cluster_values <- function(labels) {
   if (is.factor(labels)) {
     as.integer(labels)
-  } else if (is.object(labels) && is.atomic(labels)) {
-    unclass(labels)
   } else {
-    key_text(labels)
+    key_text(key_plain(labels))
   }
 }
 

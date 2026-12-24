@@ -355,7 +355,7 @@ spread_frame <- function(design, data) {
   }
   w <- NULL
   if (!is.null(design$size)) {
-    w <- data[[design$size]][keep]
+    w <- plain_number(data[[design$size]])[keep]
     check_weights(w, design$size)
   }
 
@@ -607,7 +607,8 @@ spread_strata_variance <- function(design, data, fr, rows, pos, y, pi_i,
     return(list(variance = NA_real_, method = "local mean", note = note))
   }
   h <- fr$code[pos]
-  by_stratum <- lapply(seq_len(k), function(g) which(free & h == g))
+  by_stratum <- from_context(ctx, "stratum_rows", split(
+    which(free), factor(h[free], levels = seq_len(k))))
   nb <- from_context(ctx, "neighbours", lapply(by_stratum, function(i) {
     if (length(i) >= 2L) local_neighbours(fr$x[pos[i], , drop = FALSE])
   }))

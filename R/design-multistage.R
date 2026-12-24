@@ -42,7 +42,10 @@
 #' `N_i` rows, has inclusion probability `pi_i * m / N_i`. When the measure
 #' is the cluster's row count and no cluster is certain, every row gets
 #' `n / N`: the design is self-weighting, with a fixed number of interviews
-#' per cluster.
+#' per cluster. A selected cluster with fewer than `m` rows is taken whole and
+#' the rows it lacks come from the other selected clusters, so its rows'
+#' probabilities depend on the selection; such a frame can be drawn from, but
+#' `weights = TRUE` and [inclusion_prob()] refuse it.
 #'
 #' The measure is a property of the cluster, so every row of a cluster must
 #' carry the same value; a cluster with two values is refused. `n` must be a
@@ -140,9 +143,11 @@ design_multistage <- function(clusters, n_clusters, n,
          "), so some selected clusters would give no rows. Raise `n` to at ",
          "least ", n_clusters, ", or lower `n_clusters`.", call. = FALSE)
   }
-  if (min_per_cluster * n_clusters > n) {
+  # As doubles, since the product of two integers can pass 2^31.
+  need <- as.numeric(min_per_cluster) * n_clusters
+  if (need > n) {
     stop("`min_per_cluster` = ", min_per_cluster, " across ", n_clusters,
-         " clusters needs at least ", min_per_cluster * n_clusters,
+         " clusters needs at least ", format(need, scientific = FALSE),
          " rows, but `n` is ", n, ". Raise `n` or lower `min_per_cluster`.",
          call. = FALSE)
   }
@@ -209,7 +214,7 @@ multistage_setup <- function(design, data) {
 #' @noRd
 cluster_pi <- function(design, data, cl) {
   col <- design$size
-  v <- data[[col]]
+  v <- plain_number(data[[col]])
   check_weights(v, col)
   code <- cl$code[cl$present]
   v <- v[cl$present]

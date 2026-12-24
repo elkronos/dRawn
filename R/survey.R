@@ -482,7 +482,10 @@ check_replicate_base <- function(sample) {
 #'   read from the environment of `formula`, as [stats::model.frame()]
 #'   reads it. A term with no frame column in it, as in `~ cutoff`, has no
 #'   value for each row and is refused, and so is one that gives a single
-#'   value for the frame, such as `I(sum(w))`.
+#'   value for the frame, such as `I(sum(w))`, or whose value in a row
+#'   depends on the other rows, such as `scale(w)` or `poly(w, 2)`, since
+#'   `survey` would work it out again from the sample alone. Add such a
+#'   variable to the frame as a column before drawing.
 #' @param table `FALSE`, the default, for the column totals of the model
 #'   matrix of `formula`, which [survey::calibrate()] takes. `TRUE` for the
 #'   count of rows in each cell of the variables in `formula`, as a table,
@@ -568,7 +571,7 @@ frame_totals <- function(sample, formula, table = FALSE) {
   pi_all <- state$pi_all %||% exact_inclusion(state$design, pop)
   reach <- which(reachable(pi_all))
   rows <- as.data.frame(pop)[reach, , drop = FALSE]
-  check_total_terms(formula, rows)
+  check_total_terms(formula, rows, match(unique(state$rows), reach))
   mf <- stats::model.frame(formula, rows, na.action = stats::na.pass)
   gaps <- vapply(mf, function(x) anyNA(x), logical(1))
   if (any(gaps)) {
@@ -594,8 +597,15 @@ frame_totals <- function(sample, formula, table = FALSE) {
 #' value sits next to a column. An expression such as `I(sum(w))` gives one
 #' value for the frame and is refused the same way.
 #'
+#' `survey::calibrate()` evaluates the formula again on the sample, so a
+#' variable whose values depend on the other rows, such as `scale(w)`,
+#' `poly(w, 2)` or `I(w / max(w))`, is a different variable there and the
+#' totals are not its totals. `sampled` holds the positions of the sampled
+#' rows in `rows`, and a variable is refused when it differs between them
+#' evaluated alone and among all the rows.
+#'
 #' @noRd
-check_total_terms <- function(formula, rows) {
+check_total_terms <- function(formula, rows, sampled = integer(0)) {
   tt <- stats::terms(formula, data = rows)
   vars <- as.list(attr(tt, "variables"))[-1L]
   if (!length(vars)) return(invisible(NULL))
@@ -624,7 +634,51 @@ check_total_terms <- function(formula, rows) {
          "term as an expression that gives one value per row, as ",
          "`I(w > cutoff)` does.", call. = FALSE)
   }
+  sampled <- sampled[!is.na(sampled)]
+  if (length(sampled)) {
+    alone <- rows[sampled, , drop = FALSE]
+    moves <- !vapply(vars, function(v) {
+      if (is.name(v)) return(TRUE)
+      same_term(eval(v, rows, env), tryCatch(
+        suppressWarnings(eval(v, alone, env)), error = function(e) NULL),
+        sampled)
+    }, logical(1))
+    if (any(moves)) {
+      many <- sum(moves) > 1L
+      stop("`formula` has ", quote_names(shown[moves]), ", whose value in a ",
+           "row depends on the other rows. survey::calibrate() works ",
+           if (many) "them" else "it", " out again from the sampled rows ",
+           "alone, where ", if (many) "they are" else "it is", " another ",
+           "variable, so the frame's totals would not be ",
+           if (many) "their totals" else "its total", ". Add ",
+           if (many) "them" else "it", " to the frame as a column before ",
+           "drawing, and name that column.", call. = FALSE)
+    }
+  }
   invisible(NULL)
+}
+
+#' Are a term's values in the `at` rows of a frame those of `alone`?
+#' @noRd
+same_term <- function(all, alone, at) {
+  plain <- function(v) {
+    if (is.factor(v)) v <- as.character(v)
+    v <- as.matrix(v)
+    dimnames(v) <- NULL
+    v
+  }
+  if (is.null(alone)) return(FALSE)
+  a <- plain(all)[at, , drop = FALSE]
+  b <- plain(alone)
+  if (!identical(dim(a), dim(b)) || is.numeric(a) != is.numeric(b)) {
+    return(FALSE)
+  }
+  same <- if (is.numeric(a)) {
+    abs(a - b) <= 1e-8 * pmax(abs(a), abs(b), max(abs(a), 0, na.rm = TRUE))
+  } else {
+    a == b
+  }
+  all((is.na(a) & is.na(b)) | (!is.na(same) & same))
 }
 
 #' Backticked names for a message: "`a`", "`a` and `b`", "`a`, `b` and `c`"

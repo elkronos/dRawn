@@ -305,6 +305,7 @@ validate_data <- function(data, required_columns = NULL, arg = "data") {
   if (nrow(data) == 0L) {
     stop("`", arg, "` has no rows.", call. = FALSE)
   }
+  check_integer64(data, arg)
   if (!is.null(required_columns)) {
     missing_cols <- setdiff(required_columns, names(data))
     if (length(missing_cols) > 0L) {
@@ -314,6 +315,28 @@ validate_data <- function(data, required_columns = NULL, arg = "data") {
     }
   }
   invisible(TRUE)
+}
+
+#' Load bit64 for a frame with an `integer64` column, or refuse the frame
+#'
+#' Without bit64's methods, taking rows of such a column drops its class and
+#' leaves the bit patterns of its values, and its `NA`s are not found. They
+#' are not registered in a session that read the frame with readRDS().
+#'
+#' @noRd
+check_integer64 <- function(data, arg) {
+  wide <- vapply(seq_along(data), function(j) inherits(data[[j]], "integer64"),
+                 logical(1))
+  if (any(wide) && !requireNamespace("bit64", quietly = TRUE)) {
+    stop("`", arg, "` has ", if (sum(wide) > 1L) "columns" else "a column",
+         " of class `integer64`: ",
+         paste0("`", names(data)[wide], "`", collapse = ", "), ". Reading ",
+         if (sum(wide) > 1L) "them" else "it", " needs the bit64 package. ",
+         "Install it, or convert with as.character() for an id and ",
+         "as.numeric() for an amount in a session that has it.",
+         call. = FALSE)
+  }
+  invisible(NULL)
 }
 
 #' Refuse to draw more rows than exist, without replacement
@@ -467,10 +490,10 @@ column_codes <- function(x) {
   if (is.factor(x)) {
     return(list(code = as.integer(x), labels = levels(x)))
   }
-  v <- key_text(if (is.object(x) && is.atomic(x)) unclass(x) else x)
+  v <- key_text(key_plain(x))
   u <- sort(unique(v), method = sort_method(v))
   code <- match(v, u)
-  labels <- as.character(x[match(u, v)])
+  labels <- key_label(x[match(u, v)])
   if (is.double(v) && anyDuplicated(labels)) labels <- sprintf("%.17g", u)
   list(code = code, labels = labels)
 }
@@ -482,7 +505,10 @@ column_codes <- function(x) {
 #' raw vectors, which have no collation to follow.
 #'
 #' @noRd
-key_order <- function(x) order(key_text(x), method = sort_method(x))
+key_order <- function(x) {
+  v <- if (is.factor(x)) x else key_text(x)
+  order(v, method = sort_method(v))
+}
 
 #' The distinct values of a key column in key order
 #'
@@ -495,7 +521,13 @@ key_values <- function(x) {
   u[key_order(u)]
 }
 
-#' Text that a radix sort takes, with the same bytes
+#' A key column as values that sort, match and compare exactly
+#'
+#' An `integer64` column gives complex numbers (see `int64_words()`), since its
+#' underlying doubles are bit patterns whose order and `NaN`s mean nothing,
+#' and a raw vector, which R does not sort, gives integers.
+#'
+#' For text, the copy is one a radix sort takes, with the same bytes.
 #'
 #' `method = "radix"` refuses a non-ASCII string of unknown encoding, which
 #' is what `read.csv()`, `readLines()` and `data.table::fread()` give unless
@@ -510,6 +542,8 @@ key_values <- function(x) {
 #'
 #' @noRd
 key_text <- function(x) {
+  if (inherits(x, "integer64")) return(int64_words(x))
+  if (is.raw(x)) return(as.integer(x))
   if (!is.character(x)) return(x)
   odd <- which(Encoding(x) == "unknown" &
                  grepl("[^\001-\177]", x, useBytes = TRUE))
@@ -543,12 +577,111 @@ stack_values <- function(a, b) {
     return(factor(c(as.character(a), as.character(b)),
                   levels = union(levels(a), levels(b))))
   }
-  plain <- !is.object(a) && !is.object(b)
+  # c() would write a number beside text as as.character() does, 1e+05.
+  plain <- !is.object(a) && !is.object(b) &&
+    is.character(a) == is.character(b)
   if (!is.factor(a) && !is.factor(b) &&
-      (plain || identical(class(a), class(b)))) {
+      (plain || (is.object(a) && identical(class(a), class(b))))) {
     return(c(a, b))
   }
-  c(as.character(a), as.character(b))
+  c(key_label(a), key_label(b))
+}
+
+#' A classed key column's underlying values
+#'
+#' `integer64` keeps its class, for `key_text()` to read. An S4 vector holds
+#' part of each value in its slots: a lubridate `Period` keeps its minutes and
+#' hours there and only the seconds as the vector, so `minutes(1)` and
+#' `minutes(2)` have the same underlying number. A `Period` gives its length in
+#' seconds, a `Duration` its underlying seconds, and any other its text.
+#'
+#' @noRd
+key_plain <- function(x) {
+  if (isS4(x)) {
+    if (methods::is(x, "Period")) return(lubridate::period_to_seconds(x))
+    if (methods::is(x, "Duration")) return(as.numeric(x@.Data))
+    return(as.character(x))
+  }
+  if (is.object(x) && is.atomic(x) && !inherits(x, "integer64")) {
+    unclass(x)
+  } else {
+    x
+  }
+}
+
+#' The two 32-bit words of each `integer64` value, as a complex number
+#'
+#' The signed high word is the real part and the unsigned low word the
+#' imaginary one, so equality is exact over all 64 bits and R's order for
+#' complex numbers, by real part and then by imaginary part, is numeric order.
+#' Read from the bits, so it needs no methods from the bit64 package.
+#'
+#' @noRd
+int64_words <- function(x) {
+  bits <- as.double(unclass(x))
+  little <- .Platform$endian == "little"
+  words <- matrix(readBin(writeBin(bits, raw()), "integer", 2L * length(bits)),
+                  nrow = 2L)
+  hi <- words[if (little) 2L else 1L, ]
+  lo <- words[if (little) 1L else 2L, ]
+  # The bit pattern of -2^31 reads as NA, and bit64's NA is that high word
+  # over a low word of 0.
+  lo <- ifelse(is.na(lo), 2^31, ifelse(lo < 0, lo + 2^32, lo))
+  missing <- is.na(hi) & lo == 0
+  hi <- ifelse(is.na(hi), -2^31, hi)
+  out <- complex(real = hi, imaginary = lo)
+  out[missing] <- NA
+  out
+}
+
+#' An `integer64` vector as doubles, and any other vector as it is
+#'
+#' For columns read as amounts. A magnitude above 2^53 is rounded to the
+#' nearest double, as `bit64` rounds it.
+#'
+#' @noRd
+plain_number <- function(x) {
+  if (!inherits(x, "integer64")) return(x)
+  w <- int64_words(x)
+  Re(w) * 2^32 + Im(w)
+}
+
+#' The text of a key column's values
+#'
+#' As `as.character()` gives it, except that a whole number held as a double
+#' is written out, `100000` rather than `1e+05`, as an integer column shows
+#' it, and an `integer64` is written with all its digits.
+#'
+#' @noRd
+key_label <- function(x) {
+  if (inherits(x, "integer64")) return(int64_text(x))
+  out <- as.character(x)
+  if (is.double(x) && !is.object(x)) {
+    whole <- which(is.finite(x) & x == trunc(x) & abs(x) < 1e15)
+    out[whole] <- sprintf("%.0f", x[whole] + 0)
+  }
+  out
+}
+
+#' @noRd
+int64_text <- function(x) {
+  w <- int64_words(x)
+  minus <- !is.na(w) & Re(w) < 0
+  hi <- Re(w)
+  lo <- Im(w)
+  # The magnitude of a negative value, by two's complement.
+  hi[minus] <- -hi[minus] - (lo[minus] > 0)
+  lo[minus] <- ifelse(lo[minus] > 0, 2^32 - lo[minus], 0)
+  # hi * 2^32 + lo in steps of 1e9, each of them exact in a double.
+  p <- floor(hi / 1e5) * 294967296
+  low <- (p %% 1e4) * 1e5 + (hi %% 1e5) * 294967296 + lo
+  high <- 4 * hi + floor(p / 1e4) + floor(low / 1e9)
+  low <- low %% 1e9
+  out <- ifelse(high > 0, paste0(sprintf("%.0f", high), sprintf("%09.0f", low)),
+                sprintf("%.0f", low))
+  out[minus] <- paste0("-", out[minus])
+  out[is.na(w)] <- NA_character_
+  out
 }
 
 #' A key's levels for display

@@ -523,27 +523,37 @@ plot_probability <- function(x, y, max_dots, main, sub, pal, dots = list()) {
   graphics::par(mar = c(3.6, 4.4, 3.6, 1.4), bg = pal$surface)
   # The rules, the mean line and the axis follow the limits the panel was
   # drawn with, which `xlim` and `ylim` in `...` replace.
+  # A log axis has no 0, so the panel's floor is below the lowest
+  # probability above 0, and rows at 0 are marked on the floor.
+  high <- if (!is.finite(top) || top <= 0) 1 else top * 1.14
+  on_log <- is.character(dots$log) && any(grepl("y", dots$log, fixed = TRUE))
+  low <- if (on_log) {
+    above <- p[is.finite(p) & p > 0]
+    if (length(above)) min(above) / 2 else high / 10
+  } else {
+    0
+  }
   frame <- panel_frame(list(
-    x = NA, xlim = c(0.5, n + 0.5),
-    ylim = c(0, if (!is.finite(top) || top <= 0) 1 else top * 1.14),
+    x = NA, xlim = c(0.5, n + 0.5), ylim = c(low, high),
     axes = FALSE, ann = FALSE, xaxs = "i", yaxs = "i"
   ), dots)
   xlim <- frame$xlim
   ylim <- frame$ylim
 
   # Rules sit behind the data, so the eye reads level before shape.
-  ticks <- pretty(ylim, n = 4)
+  ticks <- if (on_log) graphics::axTicks(2) else pretty(ylim, n = 4)
   ticks <- ticks[ticks >= min(ylim) & ticks <= max(ylim)]
   graphics::abline(h = ticks, col = pal$rule, lwd = 1)
 
   sx <- view$x
-  sy <- view$y
-  graphics::polygon(c(sx[1], sx, sx[length(sx)]), c(0, sy, 0),
+  base <- if (on_log) min(ylim) else 0
+  sy <- pmax(view$y, base)
+  graphics::polygon(c(sx[1], sx, sx[length(sx)]), c(base, sy, base),
                     col = pal$fill, border = NA)
   graphics::lines(sx, sy, col = pal$accent, lwd = 1.9)
 
   if (length(view$zero)) {
-    graphics::points(view$zero, rep(0, length(view$zero)), pch = 19,
+    graphics::points(view$zero, rep(base, length(view$zero)), pch = 19,
                      cex = 0.32, col = pal$muted)
   }
 

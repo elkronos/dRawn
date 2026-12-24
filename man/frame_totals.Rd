@@ -15,7 +15,10 @@ not a column of the frame, such as \code{cutoff} in \code{~ I(w > cutoff)}, is
 read from the environment of \code{formula}, as \code{\link[stats:model.frame]{stats::model.frame()}}
 reads it. A term with no frame column in it, as in \code{~ cutoff}, has no
 value for each row and is refused, and so is one that gives a single
-value for the frame, such as \code{I(sum(w))}.}
+value for the frame, such as \code{I(sum(w))}, or whose value in a row
+depends on the other rows, such as \code{scale(w)} or \code{poly(w, 2)}, since
+\code{survey} would work it out again from the sample alone. Add such a
+variable to the frame as a column before drawing.}
 
 \item{table}{\code{FALSE}, the default, for the column totals of the model
 matrix of \code{formula}, which \code{\link[survey:calibrate]{survey::calibrate()}} takes. \code{TRUE} for the

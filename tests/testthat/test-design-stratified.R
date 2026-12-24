@@ -936,3 +936,19 @@ test_that("within leaves out rows with a missing order_by only when told to", {
   expect_equal(survey::degf(sv), ht_total(s, "y")$df)
   expect_equal(unname(coef(survey::svytotal(~y, sv))), ht_total(s, "y")$total)
 })
+
+test_that("fractions equal in exact arithmetic tie", {
+  d <- data.frame(g = rep(c("a", "b", "c"), c(1, 13, 13)))
+  # Shares 1/3, 13/3 and 13/3: the strata with room go before the full one.
+  expect_equal(allocation_table(d, design_stratified("g", 9))$n, c(0L, 5L, 4L))
+})
+
+test_that("strata columns named like paste() arguments work", {
+  for (nm in c("sep", "collapse")) {
+    spec <- stats::setNames(data.frame(c("a", "b"), 2:3), c(nm, "n"))
+    d <- design_stratified(nm, allocation = spec)
+    expect_output(print(d), "c(a = 2, b = 3)", fixed = TRUE)
+    spec$n <- c(2, -3)
+    expect_error(design_stratified(nm, allocation = spec), "`b`")
+  }
+})

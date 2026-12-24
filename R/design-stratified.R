@@ -308,7 +308,7 @@ check_stratum_values <- function(spec, strata, arg, value,
                                  positive = FALSE) {
   what <- c(sd = "standard deviations", cost = "costs")[[value]]
   out <- strata_frame(spec, strata, arg, value)
-  v <- out[[value]]
+  v <- plain_number(out[[value]])
   if (!is.numeric(v)) {
     stop("The ", what, " in `", arg, "` must be numbers, not ",
          class(v)[1], ".", call. = FALSE)
@@ -336,7 +336,8 @@ check_stratum_values <- function(spec, strata, arg, value,
 #' @noRd
 spec_label <- function(spec, strata, h) {
   quote_labels(do.call(paste, c(
-    lapply(spec[strata], function(v) as.character(v[h])), sep = "\r")))
+    unname(lapply(spec[strata], function(v) key_label(v[h]))),
+    sep = "\r")))
 }
 
 #' Check the per-stratum counts given as `allocation`
@@ -421,7 +422,7 @@ fmt_counts <- function(x) {
   }
   lab <- if (is.data.frame(x)) {
     keys <- names(x)[-ncol(x)]
-    group_label(do.call(paste, c(lapply(x[keys], as.character),
+    group_label(do.call(paste, c(unname(lapply(x[keys], key_label)),
                                  sep = "\r")))
   } else {
     group_label(names(x))
@@ -453,7 +454,7 @@ stratum_spread <- function(design, data, idx_by_stratum,
                         value = "sd", key = key, ignore_extra = TRUE)$sd)
   }
   validate_data(data, required_columns = col)
-  v <- data[[col]]
+  v <- plain_number(data[[col]])
   if (!is.numeric(v)) {
     stop("`allocation_by` names `", col, "`, which must be numeric for Neyman ",
          "allocation, not ", class(v)[1], ".", call. = FALSE)

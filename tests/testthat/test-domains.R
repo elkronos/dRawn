@@ -977,3 +977,52 @@ test_that("domain ratios match survey::svyby(svyratio)", {
     expect_equal(ours$se, unname(survey::SE(theirs)))
   }
 })
+
+test_that("a by table's methods follow its rows, not their labels", {
+  d <- data.frame(y = (1:300 * 37) %% 101, b = rep(0:1, c(100, 200)),
+                  h = rep(c("x . y", "x"), 150), k = rep(c("z", "y . z"), 150),
+                  v = rep(c(0.3, 0.1 + 0.2), 150), g = rep(1:3, 100))
+  s <- draw(d, design_simple(60), seed = 1, weights = TRUE)
+  t <- ht_mean(s, "y", by = c("h", "k"))
+  expect_equal(unname(diag(vcov(t))), t$variance)
+  expect_error(ht_mean(s, "y", by = c("h", "k"), contrast = c("x . y . z" = 1)),
+               "more than one domain")
+  p <- ht_mean(s, "b", by = "v")
+  expect_equal(confint(p[2, ], level = 0.9),
+               confint(p, level = 0.9)[2, , drop = FALSE])
+  big <- draw(d, design_simple(100), seed = 2, weights = TRUE)
+  both <- rbind(ht_mean(s, "y", by = "g"), ht_mean(big, "y", by = "g"))
+  expect_error(vcov(both), "not those its estimates were made with")
+  expect_error(confint(both, level = 0.9), "rbind")
+  names(s)[names(s) == "g"] <- "estimate"
+  expect_error(generics::tidy(ht_mean(s, "y", by = "estimate")),
+               "tidy() uses for its own column", fixed = TRUE)
+})
+
+test_that("a table of domains does not hold a matrix of them", {
+  d <- data.frame(y = 1:3000, id = 1:3000, st = rep(1:300, 10))
+  for (des in list(design_simple(1500), design_stratified("st", 1500))) {
+    s <- draw(d, des, seed = 1, weights = TRUE)
+    t <- ht_total(s, "y", by = "id")
+    expect_lt(as.numeric(utils::object.size(t)), 2e6)
+  }
+  v <- vcov(t[1:40, ])
+  st <- d$st[t$id[1:40]]
+  expect_equal(is.na(v), outer(st, st, "==") & !diag(40) > 0,
+               ignore_attr = TRUE)
+  expect_equal(unname(diag(v)), t$variance[1:40])
+})
+
+test_that("covariances between variables follow the rows selected", {
+  d <- data.frame(a = (1:200 * 7) %% 31, b = (1:200 * 11) %% 17,
+                  g = rep(1:4, 50))
+  s <- draw(d, design_simple(80), seed = 1, weights = TRUE)
+  t <- ht_total(s, c("a", "b"), by = "g")
+  full <- vcov(t)
+  # The covariance is that of the two domain variables.
+  z <- lapply(c("a", "b"), function(n) s[[n]] * (s$g == 2))
+  expect_equal(full["a . 2", "b . 2"],
+               200^2 * (1 / 80 - 1 / 200) * stats::cov(z[[1]], z[[2]]))
+  pick <- c(6, 2, 7)
+  expect_equal(vcov(t[pick, ]), full[pick, pick])
+})

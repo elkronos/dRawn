@@ -70,7 +70,12 @@ allocate <- function(n, sizes, allocation, min_per_stratum, cap = TRUE,
 
   if (short > 0) {
     room <- if (cap) sizes - base else rep(Inf, k)
-    ord <- order(raw - floor(raw), room, decreasing = TRUE)
+    # Fractions equal in exact arithmetic, such as those of 1/3 and 13/3,
+    # differ by a rounding error that grows with the share, so they are
+    # compared to the digits the largest share still holds.
+    digits <- max(0, min(9, 13 - ceiling(log10(max(raw, 1)))))
+    part <- round(raw - floor(raw), digits)
+    ord <- order(part, room, decreasing = TRUE)
     ord <- ord[room[ord] > 0]
     # Deal the remainder out one row at a time so no group overflows.
     i <- 1L

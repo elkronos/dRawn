@@ -468,7 +468,22 @@ test_that("a stratified plan draws as planned", {
                       N = c(120, 60, 20), sd = c(5, 12, 40))
   p <- plan_size(margin = 2, strata = bands, allocation = "neyman",
                  response = 0.8)
-  expect_equal(p$n, ceiling(p$n_needed / 0.8 - 1e-9))
+  # The rows 80% of each stratum's draw gives back meet the margin, and
+  # those of one row fewer do not: the large stratum is taken whole.
+  half <- function(n) {
+    n_h <- allocation_table(
+      data.frame(band = rep(bands$band, bands$N)),
+      design_stratified("band", n = n, allocation = "neyman",
+                        allocation_by = stats::setNames(bands$sd, bands$band),
+                        min_per_stratum = 2))
+    i <- match(n_h$band, bands$band)
+    back <- 0.8 * n_h$n
+    stats::qnorm(0.975) * sqrt(sum((bands$N[i] / 200)^2 *
+      (1 / back - 1 / bands$N[i]) * bands$sd[i]^2))
+  }
+  expect_gt(p$n, p$n_needed / 0.8)
+  expect_lte(half(p$n), 2)
+  expect_gt(half(p$n - 1), 2)
   expect_equal(sum(p$allocation$n), p$n)
   frame <- data.frame(id = 1:200, band = rep(bands$band, times = bands$N))
   s <- draw(frame, design_stratified("band", allocation = p$allocation),
@@ -1014,4 +1029,39 @@ test_that("sample_summary groups a temporal sample by interval", {
                paste(format(as.Date("2024-01-01") + 0:11), "00:00"))
   expect_equal(x$by_group$drawn, rep(2, 12))
   expect_equal(x$by_group$in_frame, rep(24, 12))
+})
+
+test_that("a stratum taken whole does not hide a missed margin", {
+  st <- data.frame(g = c("big", "mid", "small"), N = c(5000, 900, 100),
+                   sd = c(5, 20, 250))
+  p <- plan_size(1, strata = st, allocation = "neyman", response = 0.5)
+  back <- p$allocation$n / 2
+  v <- sum((st$N / 6000)^2 * (1 / back - 1 / st$N) * st$sd^2)
+  expect_lte(stats::qnorm(0.975) * sqrt(v), 1)
+  expect_false(p$short)
+  # Half of every stratum cannot reach this margin, though a census can.
+  far <- plan_size(0.5, strata = st, allocation = "neyman", response = 0.3)
+  expect_equal(far$n, 6000)
+  expect_true(far$short)
+  expect_false(far$capped)
+})
+
+test_that("a stratified pilot's design effect is refused with strata", {
+  pop <- data.frame(g = rep(1:3, each = 100))
+  pop$y <- 50 * pop$g + (1:300 * 7) %% 11
+  s <- draw(pop, design_stratified("g", n = 30), seed = 1, weights = TRUE)
+  st <- data.frame(g = 1:3, N = 100, sd = 3)
+  expect_error(plan_size(1, strata = st, deff = ht_mean(s, "y")),
+               "count a second time")
+  expect_s3_class(plan_size(1, sd = 40, N = 300, deff = ht_mean(s, "y")),
+                  "drawn_plan")
+})
+
+test_that("a floor that takes every stratum whole is not a needed census", {
+  p <- plan_size(50, strata = data.frame(g = c("a", "b"), N = 2, sd = 1))
+  expect_equal(p$n, 4)
+  expect_false(p$capped)
+  expect_output(print(p), "takes every stratum whole")
+  tight <- plan_size(1e-6, strata = data.frame(g = c("a", "b"), N = 2, sd = 1))
+  expect_true(tight$capped)
 })

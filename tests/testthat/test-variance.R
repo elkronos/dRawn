@@ -783,3 +783,16 @@ test_that("a sample with nothing random has infinite degrees of freedom", {
     expect_equal(r$ci, rep(sum(pop$y), 2))
   }
 })
+
+test_that("a census of one unit has an exact total", {
+  one <- draw(data.frame(y = 3), design_systematic(n = 1), seed = 1,
+              weights = TRUE)
+  f <- data.frame(y = c(3, 50, 70), w = c(1, 20, 30), cl = 1)
+  under <- draw(f, design_certainty("w", 10, design_systematic(1)), seed = 1,
+                weights = TRUE)
+  cluster <- draw(f, design_cluster("cl", 1), seed = 1, weights = TRUE)
+  for (s in list(one, under, cluster)) {
+    expect_equal(ht_total(s, "y", variance = "analytic")$se, 0)
+    expect_equal(ht_mean(s, "y")$se, 0)
+  }
+})

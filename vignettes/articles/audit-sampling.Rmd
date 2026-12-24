@@ -186,9 +186,10 @@ estimator; it is the normal approximation meeting a rare, skewed quantity.
 
 Audit practice has bounds built for this case — the Stringer bound and
 Bayesian methods, which the [`jfa`](https://cran.r-project.org/package=jfa)
-package implements. Two things help within a design-based analysis: a larger
-sample, which makes the estimate's distribution more symmetric, and a lower
-one-sided level. `drawn`'s part is the design and a design-based estimate;
+package implements. Within a design-based analysis, what helps is a larger
+sample, which makes the estimate's distribution more symmetric. Asking for a
+lower one-sided level does not: the coverage falls short of that level too.
+`drawn`'s part is the design and a design-based estimate;
 checking a bound this way before signing off against it is cheap, and this is
 the case that shows why it is worth doing.
 
