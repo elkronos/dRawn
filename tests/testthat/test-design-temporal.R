@@ -495,3 +495,40 @@ test_that("notes and survey's strata name intervals by their start", {
   expect_setequal(unique(sv$variables$.stratum),
                   paste(format(as.Date("2024-01-01") + 0:11), "00:00"))
 })
+
+test_that("a zone name after the time is read or refused, never dropped", {
+  d <- design_temporal("t", "2024-03-01", "2024-03-02", 1, 1, "days",
+                       tz = "America/New_York")
+  utc <- c("2024-03-01 03:00:00 UTC", "2024-03-01 12:00:00 GMT")
+  expect_equal(as.numeric(inclusion_prob(data.frame(t = utc), d)), c(0, 1))
+  for (x in c("2024-03-01 12:00:00 EST", "2024-03-01 1:30:00 p.m.",
+              "2024-03-01 noon", "2024-03-01T14:30:00[Europe/Paris]",
+              "2024-03-01 14:30:00 US/Eastern")) {
+    expect_error(inclusion_prob(data.frame(t = x), d), "unparseable", info = x)
+  }
+  read <- function(x) format(parse_time(x, "UTC", "t"), "%F %T")
+  expect_equal(
+    read(c("2024-03-01 02:30:00 PM", "2024-03-01T14:30:00+01:00", "2024 Mar 1",
+           "2024-03-01T14", "20240301T143000Z", "2024-03-01 2:30:00pm")),
+    c("2024-03-01 14:30:00", "2024-03-01 13:30:00", "2024-03-01 00:00:00",
+      "2024-03-01 14:00:00", "2024-03-01 14:30:00", "2024-03-01 14:30:00"))
+  # Zones after a short time, and text that leaves the instant alone.
+  tokyo <- function(x) format(parse_time(x, "Asia/Tokyo", "t"), "%F %T",
+                              tz = "UTC")
+  expect_equal(
+    tokyo(c("2024-03-01 14:30 UTC", "2024-03-01 UTC", "2024-03-01T14:30-08",
+            "2024-03-01 10:00:00 utc",
+            "2024-03-01T10:00:00+01:00[Europe/Paris]", "2024-03-01 Fri",
+            "2024-03-01 10h00m00s")),
+    c("2024-03-01 14:30:00", "2024-03-01 00:00:00", "2024-03-01 22:30:00",
+      "2024-03-01 10:00:00", "2024-03-01 09:00:00", "2024-02-29 15:00:00",
+      "2024-03-01 01:00:00"))
+})
+
+test_that("an interval past the last date R knows is refused in words", {
+  d <- suppressWarnings(design_temporal("t", "2024-01-01", "2025-01-01", 2e9,
+                                        1, "years"))
+  expect_error(suppressWarnings(inclusion_prob(data.frame(t = "2024-05-01"),
+                                               d)),
+               "shorter than one interval")
+})

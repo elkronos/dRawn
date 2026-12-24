@@ -22,7 +22,9 @@
 #' first instant of its day: 01:00 where the change skips midnight, as in
 #' Santiago or Cairo, and the first of two midnights where it repeats one, as
 #' in the Azores. A string ending in `Z` or an offset such as `+01:00` keeps
-#' the instant it names.
+#' the instant it names, and so does one ending in `UTC` or `GMT`. A string
+#' with other text after the time, such as `EST`, `Europe/Paris` or `p.m.`,
+#' counts as unparseable, since the text could change which instant it means; convert such a column with [as.POSIXct()] or lubridate first.
 #'
 #' `"seconds"`, `"minutes"` and `"hours"` are fixed durations counted from
 #' `from`, so hourly intervals ignore the clock change. `"days"` and
@@ -310,8 +312,15 @@ read_time <- function(x, tz, arg) {
 #' a space or a `T` before the time. ymd_hms(truncated = 3) would also read
 #' those, but it reads "01/02/2024" as 21 February 2001.
 #'
+#' All of them ignore text after the time, so a string that ends in a zone
+#' name, "p.m." or any other word would read as a clock time without it.
+#' "UTC" and "GMT" are read as `Z`, `plain_zone()` puts `Z` and offsets where
+#' lubridate reads them, and `trailing_text()` leaves the others unread.
+#'
 #' @noRd
 read_strings <- function(x) {
+  x <- plain_zone(x)
+  x[trailing_text(x)] <- NA
   clock <- suppressWarnings(lubridate::ymd_hms(x, tz = "UTC", quiet = TRUE))
   east <- suppressWarnings(
     lubridate::ymd_hms(x, tz = "Etc/GMT-1", quiet = TRUE))
@@ -333,6 +342,45 @@ read_strings <- function(x) {
       tz = "UTC", exact = TRUE, quiet = TRUE))
   }
   list(clock = clock, own = own)
+}
+
+#' Write a trailing zone the way lubridate reads one
+#'
+#' "UTC" and "GMT" become `Z`. The zone name of "...+01:00[Europe/Paris]" is
+#' dropped, since the offset already fixes the instant. A date or an "HH:MM"
+#' time gets the zeros it leaves out before `Z` or an offset: without them
+#' "2024-03-01Z" read as midnight in the design's zone and "14:30-08" as
+#' 14:30:08.
+#'
+#' @noRd
+plain_zone <- function(x) {
+  x <- sub("([0-9])\\s*(UTC|GMT|Z)\\s*$", "\\1Z", x, ignore.case = TRUE)
+  offset <- "[+-][0-9]{2}(:?[0-9]{2})?"
+  x <- sub(paste0("(:[0-9]{2}([.][0-9]+)?\\s*(Z|", offset, "))\\[[^]]*\\]\\s*$"),
+           "\\1", x)
+  x <- sub("^(\\s*[0-9]{4}-[0-9]{1,2}-[0-9]{1,2})Z$", "\\1T00:00:00Z", x)
+  sub(paste0("([T ][0-9]{1,2}:[0-9]{2})\\s*(Z|", offset, ")\\s*$"),
+      "\\1:00\\2", x)
+}
+
+#' Which strings have text after the time that no parser reads?
+#'
+#' After a time with a colon only AM or PM, and `Z` or an offset, may follow.
+#' A string without one may end in letters only for those, as `T14Z` does, for
+#' the units of "10h00m00s", or for a weekday, which changes nothing.
+#'
+#' @noRd
+trailing_text <- function(x) {
+  time <- "[0-9]{1,2}:[0-9]{1,2}(:[0-9]{1,2}([.,][0-9]*)?)?"
+  zone <- "(Z|[+-][0-9]{1,2}(:?[0-9]{2})?)?"
+  end <- paste0("\\s*([AP]M)?\\s*", zone, "\\s*$")
+  timed <- grepl(time, x)
+  read <- grepl(paste0(time, end), x, ignore.case = TRUE)
+  day <- "\\s*[(]?(mon|tue|wed|thu|fri|sat|sun)[a-z]*[.]?[)]?\\s*$"
+  bare <- sub(day, "", x, ignore.case = TRUE)
+  word <- grepl("[[:alpha:]][^0-9]*$", bare) &
+    !grepl("[0-9]\\s*([AP]M|[ZTHMS])\\s*$", bare, ignore.case = TRUE)
+  !is.na(x) & ifelse(timed, !read, word)
 }
 
 #' Place clock times, held in UTC, in a time zone
@@ -393,7 +441,8 @@ make_breaks <- function(from_dt, to_dt, interval, unit, clock = NULL) {
   at <- zone_time(steps, tz)
   # A day the zone skipped places two clock times at one instant; the empty
   # interval between them is dropped.
-  unique(c(from_dt, at[at > from_dt & at <= to_dt]))
+  # An interval of billions of years gives no date at all.
+  unique(c(from_dt, at[!is.na(at) & at > from_dt & at <= to_dt]))
 }
 
 # ---- inclusion probability ------------------------------------------------

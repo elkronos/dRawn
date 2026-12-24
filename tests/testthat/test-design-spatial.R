@@ -424,3 +424,54 @@ test_that("a POINT geometry column can stand in for the coordinates", {
   expect_error(draw(lines, design_spatial("geometry", box, n = 1)),
                "holding LINESTRING geometry", fixed = TRUE)
 })
+
+test_that("the outline surrounds the rows of a region past 180 degrees", {
+  skip_if_not_installed("sf")
+  box <- function(a, b) sf::st_sfc(sf::st_polygon(list(
+    cbind(c(a, b, b, a, a), c(-3, -3, 3, 3, -3)))), crs = 4326)
+  d <- data.frame(lon = c(179, -179, 100, 0), lat = 0)
+  o <- region_outline(design_spatial(c("lon", "lat"), box(178, -178), n = 1),
+                      d)
+  expect_lt(max(abs(diff(o$x)), na.rm = TRUE), 1)
+  part <- cumsum(is.na(o$x))
+  inside <- vapply(d$lon, function(x) any(vapply(split(o$x, part), function(r) {
+    min(r, na.rm = TRUE) < x && x < max(r, na.rm = TRUE)
+  }, logical(1))), logical(1))
+  expect_equal(inside, c(TRUE, TRUE, FALSE, FALSE))
+  # Longitudes from 0 to 360 get the copy they fall in.
+  o <- region_outline(design_spatial(c("lon", "lat"), box(-178, -172), n = 1),
+                      data.frame(lon = 170:190, lat = 0))
+  expect_equal(range(o$x), c(182, 188))
+  # A box out of reach of the rows is laid out without a line across the map.
+  o <- region_outline(design_spatial(c("lon", "lat"), box(178, -178), n = 1),
+                      data.frame(lon = 0:20, lat = 0))
+  expect_equal(range(o$x), c(178, 182))
+  # A cap is closed along its pole, and covers every longitude of the rows.
+  lon <- (seq(330, 690, 30) + 180) %% 360 - 180
+  cap <- sf::st_sfc(sf::st_polygon(list(cbind(lon, 60))), crs = 4326)
+  o <- region_outline(design_spatial(c("lon", "lat"), cap, n = 1),
+                      data.frame(lon = c(-180, 180), lat = 0))
+  expect_lte(min(o$x, na.rm = TRUE), -180)
+  expect_gte(max(o$x, na.rm = TRUE), 180)
+  expect_equal(max(o$y, na.rm = TRUE), 90)
+})
+
+test_that("a region that crosses itself is refused in words", {
+  skip_if_not_installed("sf")
+  bow <- sf::st_sfc(sf::st_polygon(list(
+    cbind(c(0, 10, 0, 10, 0), c(0, 10, 10, 0, 0)))), crs = 4326)
+  d <- data.frame(lon = 1:9, lat = 1:9)
+  expect_error(suppressWarnings(draw(d, design_spatial(c("lon", "lat"), bow,
+                                                       n = 1))),
+               "st_make_valid")
+})
+
+test_that("planar longitude and latitude draw without a message a call", {
+  skip_if_not_installed("sf")
+  old <- suppressMessages(sf::sf_use_s2(FALSE))
+  on.exit(suppressMessages(sf::sf_use_s2(old)))
+  box <- sf::st_sfc(sf::st_polygon(list(
+    cbind(c(0, 10, 10, 0, 0), c(0, 0, 10, 10, 0)))), crs = 4326)
+  expect_silent(draw(data.frame(lon = 1:9, lat = 1:9),
+                     design_spatial(c("lon", "lat"), box, n = 2), seed = 1))
+})

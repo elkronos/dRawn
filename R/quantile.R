@@ -66,8 +66,14 @@
 #' whose interval is also centred on `F(q)` rather than on `p`. They differ
 #' in these places:
 #'
-#' * At the largest sampled value survey gives an interval of no width and a
-#'   standard error of 0, where `ht_quantile()` gives none.
+#' * Where `F(q)` has an estimated variance of 0, survey gives an interval of
+#'   no width and a standard error of 0, and `ht_quantile()` gives none. That
+#'   happens at the largest sampled value, where the sampled rows of every
+#'   stratum lie wholly to one side of the estimate, as when the median falls
+#'   between two strata whose values do not overlap, and where every cluster
+#'   has the same share of its rows at or below it. A certainty design that
+#'   takes the largest values of `y` itself keeps the standard error of 0 for
+#'   a quantile among them, which is known exactly.
 #' * Where the interval for `F(q)` passes 0 or 1, survey gives `NaN` for
 #'   that end and the standard error, where `ht_quantile()` gives `NA`.
 #' * For a `p`, or an end of the interval for `F(q)`, below the share of the
@@ -198,6 +204,7 @@ add_quantile_variable <- function(parts, y) {
   } else {
     y
   }
+  col <- plain_number(col)
   refuse_gap <- function(n_gap, n) {
     stop("`y` is missing in ", n_gap, " of the ", n, " sampled ",
          "rows. A quantile needs `y` in every sampled row. ",
@@ -291,7 +298,8 @@ woodruff <- function(steps, q, cdf, v, level, df) {
 #' the domain's position `j`, `prob`, `n`, `n_random`, `steps`, the
 #' estimate `quantile`, `cdf`, `cdf_se`, `ci`, `se`, `method`, `note` and
 #' the flags `top` (a quantile at the largest value, whose variance is
-#' declined), `open` and `no_df` that the notes are built from.
+#' declined), `flat` (declined since the variance of `F(q)` is 0 elsewhere),
+#' `open` and `no_df` that the notes are built from.
 #'
 #' @noRd
 quantile_cells <- function(parts, dom, probs, variance, level, df, ctx) {
@@ -336,10 +344,17 @@ quantile_cells <- function(parts, dom, probs, variance, level, df, ctx) {
       v <- vars[[j]]
       frame <- if (is.null(dom)) TRUE else domain_frame(dom, j)
       # At the largest value the residuals are 0 and so is the variance,
-      # however `y` is spread, unless the domain is a census.
-      top <- variance != "none" && fit$cdf >= 1 &&
-        is.finite(v$variance) && !certain_domain(parts, frame)
-      if (top) v <- list(variance = NA_real_, method = "none", note = NULL)
+      # however `y` is spread, unless the domain is a census. The same holds
+      # where every stratum lies wholly to one side of the estimate, or every
+      # cluster has one share of its rows at or below it. `F(q)`
+      # is a share, so a standard error below 1e-9 is a computed 0.
+      still <- variance != "none" && is.finite(v$variance) &&
+        (fit$cdf >= 1 || abs(v$variance) < 1e-18) &&
+        !certain_domain(parts, frame) &&
+        !(is.null(dom) && certain_tail(parts, fit$q, n_hat[j]))
+      top <- still && fit$cdf >= 1
+      flat <- still && !top
+      if (still) v <- list(variance = NA_real_, method = "none", note = NULL)
       w <- woodruff(steps[[j]], fit$q, fit$cdf, v$variance, level, df_use)
       i <- groups[[j]]
       cells[[(j - 1L) * length(probs) + h]] <- list(
@@ -352,7 +367,7 @@ quantile_cells <- function(parts, dom, probs, variance, level, df, ctx) {
           NA_real_
         },
         ci = w$ci, se = w$se, method = v$method %||% "analytic",
-        note = v$note, top = top, open = w$open,
+        note = v$note, top = top, flat = flat, open = w$open,
         no_df = is.finite(v$variance) && v$variance > 0 &&
           is.finite(df_use) && df_use < 1,
         df = df_use)
@@ -366,6 +381,7 @@ quantile_cells <- function(parts, dom, probs, variance, level, df, ctx) {
 quantile_result <- function(parts, cell, level) {
   notes <- c(cell$note,
              if (cell$top) top_note(),
+             if (cell$flat) flat_cdf_note(),
              if (cell$open) open_note(),
              if (cell$no_df) df_note(cell$df))
   out <- list(
@@ -387,8 +403,8 @@ quantile_result <- function(parts, cell, level) {
 #' A row for each domain and probability, domain by domain. What `confint()`
 #' needs to form an interval at another level, each row's distribution
 #' function and the standard error of `F(q)`, is kept in the `woodruff`
-#' attribute by the row's name, so that it still matches after rows are
-#' selected.
+#' attribute in the order of the table's rows, which `table_rows()` finds
+#' after rows are selected.
 #'
 #' @noRd
 quantile_table <- function(parts, probs, by, variance, level, df, ctx) {
@@ -427,14 +443,17 @@ quantile_table <- function(parts, probs, by, variance, level, df, ctx) {
                    unreachable = parts$unreachable, variable = parts$y_name,
                    by = c(by, "prob"))
   attr(out, "unavailable") <- parts$unavailable
+  out <- record_rows(out)
   nm <- domain_names(out)
   flag <- function(name) nm[field(name, logical(1))]
   notes <- unique(unlist(lapply(cells, `[[`, "note")))
   if (length(flag("top"))) notes <- c(notes, top_note(flag("top")))
+  if (length(flag("flat"))) notes <- c(notes, flat_cdf_note(flag("flat")))
   if (length(flag("open"))) notes <- c(notes, open_note(flag("open")))
   if (length(flag("no_df"))) notes <- c(notes, df_note(cells[[1]]$df))
   attr(out, "notes") <- notes
   attr(out, "n_random") <- stats::setNames(field("n_random", integer(1)), nm)
+  attr(out, "between") <- list(codes = seq_len(nrow(out)))
   attr(out, "woodruff") <- stats::setNames(lapply(cells, function(cell) {
     cell[c("steps", "quantile", "cdf", "cdf_se")]
   }), nm)
@@ -461,6 +480,37 @@ top_note <- function(labels = NULL) {
          "in ", if (several) "their domains" else "its domain", ", ", core)
 }
 
+#' Whether a quantile lies among rows a certainty design took by `y` itself
+#'
+#' Every row the sample left out is then below the threshold and so below
+#' `q`, and `F(q)` is exact once the weights add up to the frame.
+#'
+#' @noRd
+certain_tail <- function(parts, q, n_hat) {
+  design <- parts$design
+  if (!inherits(design, "drawn_design_certainty") ||
+        !identical(design$above, parts$y_name) || q < design$threshold) {
+    return(FALSE)
+  }
+  pi_all <- frame_pi(parts)
+  !is.null(pi_all) && !anyNA(pi_all) &&
+    abs(n_hat - sum(reachable(pi_all))) < 1e-6
+}
+
+#' Why a quantile where `F(q)` has a variance of 0 has no standard error
+#' @noRd
+flat_cdf_note <- function(labels = NULL) {
+  paste0("The estimated distribution function has an estimated variance of 0 ",
+         "at ", if (is.null(labels)) "the estimate" else {
+           paste0("the estimate", if (length(labels) > 1L) "s", " for ",
+                  quote_labels(labels))
+         }, ", as where every stratum lies wholly to one side of it or ",
+         "every cluster has the same share of its rows at or below it. ",
+         "That says nothing about the spread of `y` there, so the ",
+         "Woodruff interval would have no width and none is given. A nearby ",
+         "`probs` inside a stratum has one.")
+}
+
 #' Why an end of a quantile's interval is missing
 #' @noRd
 open_note <- function(labels = NULL) {
@@ -482,13 +532,13 @@ open_note <- function(labels = NULL) {
 #' @noRd
 quantile_by_ci <- function(x, level) {
   w <- attr(x, "woodruff")
-  nm <- domain_names(x)
-  if (is.null(w) || !all(nm %in% names(w))) {
+  at <- table_rows(x)
+  if (is.null(w) || anyNA(at)) {
     stop("`object` does not hold the distribution functions its intervals ",
          "need at another level. Estimate again with `level = ",
          format(level), "`.", call. = FALSE)
   }
-  out <- vapply(w[nm], function(r) {
+  out <- vapply(w[at], function(r) {
     woodruff(r$steps, r$quantile, r$cdf, r$cdf_se^2, level,
              attr(x, "df"))$ci
   }, numeric(2))

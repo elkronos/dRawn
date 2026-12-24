@@ -168,6 +168,13 @@ design_type <- function(x) {
   sub("^drawn_design_", "", class(x)[1])
 }
 
+#' Whether a design, or the `rest` of a certainty design, draws within strata
+#' @noRd
+in_strata <- function(design) {
+  length(design[["strata"]]) > 0L ||
+    (inherits(design, "drawn_design_certainty") && in_strata(design$rest))
+}
+
 #' @export
 print.drawn_design <- function(x, ...) {
   cat("<sampling design: ", design_type(x), ">\n", sep = "")

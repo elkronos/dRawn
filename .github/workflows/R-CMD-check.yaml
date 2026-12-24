@@ -1,11 +1,14 @@
 # Derived from https://github.com/r-lib/actions/tree/v2/examples
 #
-# Checks the package on macOS and Windows against the current R release, and
-# on Linux against R-devel, the release, the previous release (oldrel-1) and
+# Checks the package on Windows against the current R release, and on Linux
+# against R-devel, the release, the previous release (oldrel-1) and
 # R 4.1. R-devel is the one that catches deprecations before CRAN does; the
 # R 4.1 leg backs up the `R (>= 4.1)` claim in DESCRIPTION, which oldrel-1
 # does not reach. One more Linux leg builds the PDF manual, fails on any
 # NOTE, and checks that README.md was rendered from the current README.Rmd.
+#
+# macOS runs in R-CMD-check-macos.yaml. Its runners can be unavailable for a
+# long time, and a queued job would hold up every pull request.
 on:
   push:
     branches: [main, master]
@@ -28,14 +31,14 @@ jobs:
 
     name: ${{ matrix.config.os }} (${{ matrix.config.r }}${{ matrix.config.strict && ', strict' || '' }})
 
-    # Stops a hung job after an hour rather than the six-hour default.
+    # Stops a hung job after an hour rather than the six-hour default. Time
+    # spent waiting for a runner does not count.
     timeout-minutes: 60
 
     strategy:
       fail-fast: false
       matrix:
         config:
-          - {os: macos-latest,   r: 'release'}
           - {os: windows-latest, r: 'release'}
           - {os: ubuntu-latest,  r: 'devel', http-user-agent: 'release'}
           - {os: ubuntu-latest,  r: 'release'}
@@ -79,8 +82,8 @@ jobs:
           sudo apt-get install -y tidy
 
       # `sf` is a Suggests-only dependency and needs GDAL, GEOS and PROJ.
-      # setup-r-dependencies installs the Linux system libraries itself; macOS
-      # and Windows get binaries. If `sf` or any other Suggests package fails
+      # setup-r-dependencies installs the Linux system libraries itself; Windows
+      # gets binaries. If `sf` or any other Suggests package fails
       # to install, this step fails the job. The spatial tests are written
       # with skip_if_not_installed("sf") for machines without it, such as
       # some CRAN check machines.

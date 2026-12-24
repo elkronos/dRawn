@@ -229,7 +229,7 @@ weighted_setup <- function(design, data) {
   validate_data(data, required_columns = c(col, strata))
   check_key_columns(data, col, "weights")
   if (!is.null(strata)) check_key_columns(data, strata, "strata")
-  w <- data[[col]]
+  w <- plain_number(data[[col]])
   check_weights(w, col)
   what <- paste0("a missing weight in `", col, "`")
   bad <- check_na_policy(is.na(w), design$na_rm, what)

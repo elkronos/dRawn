@@ -219,7 +219,7 @@ certainty_set <- function(data, design) {
   rows <- which(is_certain(exact_inclusion(design, data)))
   # With strata, each stratum has a cut-off of its own.
   structure(rows, threshold = if (length(rows) && is.null(design$strata)) {
-    min(data[[size]][rows])
+    min(plain_number(data[[size]])[rows])
   } else {
     NA_real_
   })

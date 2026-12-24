@@ -633,8 +633,10 @@ values have nothing to do with the team, so here clustering costs no
 precision on average, and the design effect estimated from one sample can
 fall below 1 by chance, as it does below. With four clusters there are three
 degrees of freedom, and the interval uses t on three rather than the normal
-distribution. That is why it is so wide, and it is right to be: a normal
-interval here covers about 87% of the time where it claims 95%.
+distribution. That is why it is so wide, and it is right to be: over
+every possible draw of four of these teams, a normal interval covers about 79%
+of the time where it claims 95%. The t interval covers about 90%, short of its
+claim because a few invoices are much larger than the rest.
 
 ```{r}
 ht_total(draw(invoices, by_team, seed = 1, weights = TRUE), "value")

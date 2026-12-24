@@ -1467,3 +1467,57 @@ test_that("ht_quantile() refuses what it cannot read", {
                              weights = TRUE))
   expect_error(ht_quantile(e, "y"), "no rows, so there is no quantile")
 })
+
+test_that("a proportion of 1 has a beta interval whatever its rounding", {
+  d <- data.frame(b = rep(1:0, c(59, 1)))
+  for (n in c(11, 13, 22, 26, 30)) {
+    s <- draw(d, design_simple(n), seed = 1, weights = TRUE)
+    if (!all(s$b == 1)) next
+    ht <- ht_mean(s, "b", "ht")
+    expect_identical(ht$mean, 1)
+    expect_equal(ht$ci, ht_mean(s, "b")$ci, info = n)
+    expect_lt(confint(ht, level = 0.9)[1], 1)
+  }
+})
+
+test_that("a standard error of 0 from a constant y is explained", {
+  d <- data.frame(b = rep(1:0, c(4, 996)), g = rep(1:2, 500))
+  s <- draw(d, design_simple(60), seed = 3, weights = TRUE)
+  expect_true(all(s$b == 0))
+  expect_match(ht_total(s, "b")$note, "did not draw may differ")
+  expect_match(ht_mean(s, "b", by = "g",
+                       contrast = c("1" = 1, "2" = -1))$note,
+               "did not draw may differ")
+  all_in <- draw(d, design_simple(1000), seed = 1, weights = TRUE)
+  expect_no_match(ht_total(all_in, "b")$note %||% "", "may differ")
+})
+
+test_that("a quantile between strata has no zero-width interval", {
+  d <- data.frame(g = rep(c("a", "b"), each = 200),
+                  y = c(1:200, 1001:1200))
+  s <- draw(d, design_stratified("g", n = 40), seed = 1, weights = TRUE)
+  for (how in c("auto", "jackknife")) {
+    q <- ht_quantile(s, "y", variance = how)
+    expect_true(is.na(q$se), info = how)
+    expect_true(all(is.na(q$ci)), info = how)
+    expect_match(q$note, "says nothing about the spread")
+  }
+  t <- ht_quantile(s, "y", c(0.25, 0.5))
+  expect_equal(is.na(t$se), c(FALSE, TRUE))
+  expect_match(attr(t, "notes"), "`0.5`", all = FALSE)
+  all_in <- draw(d, design_stratified("g", n = 400), weights = TRUE)
+  expect_equal(ht_quantile(all_in, "y")$se, 0)
+})
+
+test_that("a quantile among rows taken with certainty by y is exact", {
+  f <- data.frame(amt = c(1:380 / 10, 100 + 1:20), other = 1:400)
+  f$k <- rep(1:2, 200)
+  s <- draw(f, design_certainty("amt", 50, design_simple(40)), seed = 1,
+            weights = TRUE)
+  q <- ht_quantile(s, "amt", 0.97)
+  expect_equal(unname(coef(q)), 108)
+  expect_equal(q$se, 0)
+  # Another variable's quantile, or one below the threshold, is estimated.
+  expect_gt(ht_quantile(s, "amt", 0.5)$se, 0)
+  expect_true(is.na(ht_quantile(s, "other", 1)$se))
+})

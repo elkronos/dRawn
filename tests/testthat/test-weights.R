@@ -537,3 +537,21 @@ test_that("compact_sample() keeps an sf frame's geometry only when read", {
   expect_identical(names(attr(small, "drawn_population")), c("lon", "lat"))
   expect_identical(ht_total(small, "y"), ht_total(on_columns, "y"))
 })
+
+test_that("long ids and close times cannot pass for one another", {
+  des <- design_stratified("st", n = 40)
+  base <- data.frame(st = rep(c("a", "b"), c(150, 50)), y = 1:200)
+  ids <- list(6e11 + 1:200,
+              as.POSIXct("2024-01-01", tz = "UTC") + 10 * (1:200))
+  for (id in ids) {
+    pop <- cbind(base, id = id)
+    s <- draw(pop, des, seed = 1, weights = TRUE)
+    d <- as.data.frame(s)[, c(".row", "id", "y")]
+    expect_error(as_drawn(d, des, pop[c(2:200, 1), c("id", "st")]),
+                 "differ from those")
+    f <- utils::read.csv(text = utils::capture.output(
+      utils::write.csv(as.data.frame(s), row.names = FALSE)))
+    expect_equal(ht_mean(as_drawn(f, des, pop), "y")$se,
+                 ht_mean(s, "y")$se)
+  }
+})

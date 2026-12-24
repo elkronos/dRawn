@@ -71,7 +71,10 @@
 #'   should come from [deff()] on the estimator you will report, rounded up,
 #'   or from [deff_cluster()] (see "The corrections"). With `strata` it
 #'   inflates the variance of the stratified sample, as for clusters sampled
-#'   within strata.
+#'   within strata, so it must be measured against a stratified sample of rows.
+#'   The design effect of a pilot drawn within strata, by any design, is
+#'   measured against a simple random sample and already holds the gain from
+#'   stratifying, so its estimate is refused.
 #' @param response Expected response rate, between 0 and 1.
 #' @param target `"mean"`, `"proportion"` or `"total"`. For `"total"` the
 #'   margin is on the population total and `N` must be finite.
@@ -104,7 +107,8 @@
 #'       taken its share.}
 #'     \item{`capped`}{`TRUE` when only a census meets the margin, so `n` is
 #'       every row of the frame. A census meets any margin when everyone
-#'       responds.}
+#'       responds. `FALSE` when `min_per_stratum` alone takes every stratum
+#'       whole.}
 #'     \item{`short`}{`TRUE` when a sample smaller than the frame would meet
 #'       the margin if everyone responded, but not at this `response` rate,
 #'       so `n` is the whole frame and the margin achieved will be wider than
@@ -119,7 +123,8 @@
 #'       mean or a total.}
 #'     \item{`n_needed`}{Rows that would reach the margin if everyone
 #'       responded, two at least as for `n_effective`. Equal to `n_effective`
-#'       unless the whole frame is drawn at a `response` below 1.}
+#'       unless `response` is below 1 and the whole frame is drawn or `strata`
+#'       are given.}
 #'     \item{`spread`}{The standard deviation used, `sd`, or
 #'       `sqrt(p * (1 - p))` for a proportion. `NA` with `strata`.}
 #'   }
@@ -203,8 +208,10 @@
 #' with `n`, and the search checks each `n` from the first that could meet
 #' the margin.
 #'
-#' `response` divides `n` as without strata, and the rows to draw are split
-#' by the same rule. The split is returned as `allocation`, which
+#' With a `response` below 1, a stratum that is drawn whole cannot make up for
+#' the rows that do not answer, so the plan is the smallest `n` of
+#' `n_needed / response` or more that meets the margin with `response * n_h`
+#' rows back from each stratum. The split is returned as `allocation`, which
 #' [design_stratified()] takes as the count for each stratum. Passing the
 #' plan as `n` instead lets the design split `n` again by its own rule and
 #' `min_per_stratum`, whose default there is 0, which can leave a small
@@ -281,7 +288,7 @@ plan_size <- function(margin, sd = NULL, p = 0.5, N = Inf, level = 0.95,
     x
   }
   margin <- check_pos(margin, "margin")
-  deff <- check_pos(plan_deff(deff, target), "deff")
+  deff <- check_pos(plan_deff(deff, target, !is.null(strata)), "deff")
   if (is.null(strata)) {
     given <- c("allocation", "min_per_stratum")[
       c(!missing(allocation) && !is.null(allocation),
@@ -487,8 +494,13 @@ plan_one <- function(margin, spread, p, N, level, deff, response, target,
     raised <- n_margin < 2 && floor(N) >= 2
     n_eff <- if (raised) 2 else n_margin
   } else {
-    n_margin <- strata_size(st, (unit_margin / z)^2 / deff)
-    capped <- n_margin >= N
+    bound <- (unit_margin / z)^2 / deff
+    n_margin <- strata_size(st, bound)
+    # A floor that takes every stratum whole gives a census that the margin
+    # did not ask for.
+    capped <- n_margin >= N && !(
+      sum(group_floor(st$floor, st$sizes, cap = TRUE)) >= N &&
+        strata_size(utils::modifyList(st, list(floor = 1L)), bound) < N)
     # The floor `min_per_stratum` takes the place of the two rows.
     raised <- FALSE
     n_eff <- n_margin
@@ -497,12 +509,22 @@ plan_one <- function(margin, spread, p, N, level, deff, response, target,
   # 21 / 0.7 is 30.000000000000004 in floating point, and the tolerance
   # keeps it at 30 rows.
   n_draw <- ceiling(n_eff / response - 1e-9)
+  reached <- TRUE
+  if (!is.null(st) && response < 1) {
+    # A stratum taken whole cannot be drawn from more heavily to make up for
+    # its non-response, so the margin is checked at the rows each stratum
+    # gives back rather than at n_eff / response rows in all.
+    n_draw <- strata_size(st, bound, response, from = min(n_draw, N))
+    reached <- strata_variance(st, strata_split(st, n_draw), response) <=
+      bound * (1 + 1e-9)
+    n_eff <- floor(n_draw * response + 1e-9)
+  }
 
   # Two different situations, and only one of them is a census. `capped`
   # means only a census meets the margin; `short` means a smaller sample
   # would, but not once non-response has taken its share. Either way the
   # frame is drawn whole, and fewer rows come back when response < 1.
-  short <- !capped && n_draw > floor(N)
+  short <- !capped && (n_draw > floor(N) || !reached)
   if (n_draw > floor(N)) {
     n_draw <- floor(N)
     n_eff <- min(n_eff, floor(n_draw * response + 1e-9))
@@ -653,12 +675,15 @@ strata_split <- function(st, n) {
 #' `sum(W_h^2 * (1 / n_h - 1 / N_h) * S_h^2)`. A stratum taken whole adds
 #' nothing, even when its `S_h^2` is too large for a double. A split that
 #' leaves a stratum with no rows gives `Inf`, since the estimate then leaves
-#' the stratum out and no margin holds for it.
+#' the stratum out and no margin holds for it. With a `response` below 1,
+#' each stratum is estimated from `response * n_h` rows.
 #'
 #' @noRd
-strata_variance <- function(st, n_h) {
+strata_variance <- function(st, n_h, response = 1) {
   if (any(n_h < 1)) return(Inf)
-  sum(st$w2 * ifelse(n_h >= st$sizes, 0, (1 / n_h - 1 / st$sizes) * st$s2))
+  back <- n_h * response
+  sum(st$w2 * ifelse(back >= st$sizes | st$s2 == 0, 0,
+                     (1 / back - 1 / st$sizes) * st$s2))
 }
 
 #' The smallest total whose split meets a variance bound
@@ -674,17 +699,17 @@ strata_variance <- function(st, n_h) {
 #' at the shares rounded up is a lower bound that falls with `n`, and
 #' bisection finds the first `n` it allows. Every smaller `n` has a variance
 #' above `bound`, and the scan ends at the census at the latest, whose
-#' variance is 0. With a floor of one row or more every split in the scan
-#' gives each stratum a row.
+#' variance is 0, or with a `response` below 1 the least there is. With a floor of one row or more every split in the scan
+#' gives each stratum a row. `from` is the least `n` to return.
 #'
 #' @noRd
-strata_size <- function(st, bound) {
+strata_size <- function(st, bound, response = 1, from = 0) {
   limit <- bound * (1 + 1e-9)
   share <- allocation_share(st$rule, st$sizes, st$spread, st$cost)
   lower <- group_floor(st$floor, st$sizes, cap = TRUE)
   floor_at <- function(n) {
     raw <- capped_shares(n, share, st$sizes, cap = TRUE, lower = lower)
-    strata_variance(st, pmin(ceiling(raw), st$sizes))
+    strata_variance(st, pmin(ceiling(raw), st$sizes), response)
   }
   lo <- sum(lower)
   hi <- st$N
@@ -695,8 +720,9 @@ strata_size <- function(st, bound) {
     }
     lo <- hi
   }
-  n <- lo
-  while (n < st$N && strata_variance(st, strata_split(st, n)) > limit) {
+  n <- max(lo, from)
+  while (n < st$N &&
+         strata_variance(st, strata_split(st, n), response) > limit) {
     n <- n + 1
   }
   n
@@ -715,10 +741,18 @@ strata_size <- function(st, bound) {
 #' is left to `plan_size()`'s own check.
 #'
 #' @noRd
-plan_deff <- function(deff, target) {
+plan_deff <- function(deff, target, with_strata = FALSE) {
   na_fix <- paste0("Use a pilot that has a variance, or a design effect from ",
                    "a similar survey.")
   if (inherits(deff, c("drawn_mean", "drawn_ht"))) {
+    if (with_strata && (isTRUE(deff[["stratified"]]) ||
+                        identical(deff[["design"]], "stratified"))) {
+      stop("`deff` comes from a pilot drawn within strata, and ",
+           "`strata` is given. That design effect is measured against a simple ",
+           "random sample, so it already holds the gain from stratifying, ",
+           "which `strata` would count a second time. Leave `deff` out, ",
+           "or leave out `strata` and give the overall `sd` or `p`.", call. = FALSE)
+    }
     if (inherits(deff, "drawn_mean") && target == "total") {
       stop("`deff` is a mean from ht_mean(), and `target` is \"total\". ",
            "Pass ht_total() on the same pilot, since the design effects of a ",
@@ -819,6 +853,13 @@ print.drawn_plan <- function(x, ...) {
            "which would need more rows than the frame holds. Every row is ",
            "drawn, and the margin achieved will be wider than the one asked ",
            "for.")
+  } else if (by_strata && x$n >= x$N && x$n_needed < x$N &&
+             sum(pmin(x$min_per_stratum, x$strata$N)) < x$N) {
+    paste0("At ", format(100 * x$response), "% response this margin needs ",
+           "every row to be drawn.")
+  } else if (by_strata && x$n >= x$N) {
+    paste0("`min_per_stratum` takes every stratum whole, so every row is ",
+           "drawn. Fewer rows would meet this margin with a lower floor.")
   } else {
     NULL
   }

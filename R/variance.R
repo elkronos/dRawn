@@ -641,6 +641,10 @@ total_one <- function(parts, variance, level, df, alternative, ctx = NULL) {
   out <- estimate_one(parts, sum(yv / parts$pi), z = yv, variance, level, df,
                       what = "total", class = "drawn_ht", deff_y = yv,
                       alternative = alternative, ctx = ctx)
+  if (identical(out$variance, 0) && length(yv) && all(yv == yv[1]) &&
+      any(!is_certain(parts$pi))) {
+    out$note <- paste(c(out$note, flat_note(yv[1])), collapse = " ")
+  }
   list(result = out, z = yv, domain = NULL)
 }
 
@@ -1091,7 +1095,7 @@ design_units <- function(design, units, pop, rows, jackknife = FALSE) {
   if (!inherits(design, "drawn_design_certainty")) {
     return(jackknife_groups(design, units, pop))
   }
-  v <- units[[design$above]]
+  v <- plain_number(units[[design$above]])
   below <- !is.na(v) & v < design$threshold
   out <- -seq_len(nrow(units))
   if (any(below)) {
@@ -1449,7 +1453,8 @@ weighted_on_selection <- function(design, code, sizes, pi_i) {
 #' Whether a two-stage sample leaves the variation within clusters unmeasured
 #'
 #' A design with a fixed, equal take (`fixed`) leaves it unmeasured when the
-#' take is one row. A take conditional on the clusters selected leaves it
+#' take is one row and some cluster of the frame holds several; clusters of
+#' one row each have no variation within them. A take conditional on the clusters selected leaves it
 #' unmeasured when any selected cluster of several rows has one sampled row.
 #' The two-stage estimators then decline, `variance = "auto"` falls back to
 #' the delete-a-cluster jackknife, and `as_svydesign()` hands `survey` the
@@ -1458,7 +1463,9 @@ weighted_on_selection <- function(design, code, sizes, pi_i) {
 #'
 #' @noRd
 one_row_clusters <- function(design, code, sizes, fixed) {
-  if (fixed) return(design$n %/% design$n_clusters == 1L)
+  if (fixed) {
+    return(design$n %/% design$n_clusters == 1L && any(sizes > 1L))
+  }
   live <- unique(code)
   m <- tabulate(match(code, live), length(live))
   any(m < 2L & m < sizes[live])
@@ -1881,6 +1888,7 @@ ht_variance.drawn_design_cluster <- function(design, data, rows, y, pi_i,
     return(list(variance = NA_real_,
                 note = "Some sampled rows have no cluster label."))
   }
+  if (all(is_certain(pi_i))) return(all_certain())
   u <- rowsum(y / pi_i, code, reorder = FALSE)[, 1L]
   m <- length(u)
   if (m < 2L) {
@@ -2142,8 +2150,7 @@ deville_strata <- function(design, data, rows, y, pi_i, domain = NULL,
   }
   h <- code[rows]
   v <- 0
-  for (g in unique(h[free])) {
-    i <- which(free & h == g)
+  for (i in split(which(free), h[free])) {
     if (length(i) < 2L) next
     v <- v + deville_variance(y[i], pi_i[i])$variance
   }
@@ -2187,6 +2194,7 @@ ht_variance.drawn_design_systematic <- function(design, data, rows, y, pi_i,
     walk <- from_context(ctx, "walk", systematic_positions(design, data))
     return(replicate_variance(design, walk, rows, y, pi_i))
   }
+  if (all(is_certain(pi_i))) return(all_certain("successive difference"))
   n <- length(rows)
   if (n < 2L) {
     return(list(variance = NA_real_,
@@ -2392,7 +2400,7 @@ jackknife_layout <- function(design, units, pop, pi_i, domain = NULL,
   if (!is.null(refusal)) return(list(note = refusal))
   if (inherits(design, "drawn_design_certainty")) {
     sp <- certainty_parts(design, pop, ctx)
-    v <- units[[design$above]]
+    v <- plain_number(units[[design$above]])
     below <- !is.na(v) & v < design$threshold
     if (!any(below)) {
       if (length(sp$rest)) {

@@ -104,7 +104,10 @@ over the others. Each selected cluster then gives the same \code{m = n / n_clust
 \code{N_i} rows, has inclusion probability \code{pi_i * m / N_i}. When the measure
 is the cluster's row count and no cluster is certain, every row gets
 \code{n / N}: the design is self-weighting, with a fixed number of interviews
-per cluster.
+per cluster. A selected cluster with fewer than \code{m} rows is taken whole and
+the rows it lacks come from the other selected clusters, so its rows'
+probabilities depend on the selection; such a frame can be drawn from, but
+\code{weights = TRUE} and \code{\link[=inclusion_prob]{inclusion_prob()}} refuse it.
 
 The measure is a property of the cluster, so every row of a cluster must
 carry the same value; a cluster with two values is refused. \code{n} must be a

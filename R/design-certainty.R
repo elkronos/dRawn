@@ -90,7 +90,7 @@ design_certainty <- function(above, threshold, rest, na_rm = FALSE) {
 certainty_split <- function(design, data) {
   validate_data(data, required_columns = design$above)
   check_key_columns(data, design$above, "above")
-  v <- data[[design$above]]
+  v <- plain_number(data[[design$above]])
   if (!is.numeric(v)) {
     stop("`above` names `", design$above, "`, which must be numeric, not ",
          class(v)[1], ".", call. = FALSE)
@@ -101,7 +101,7 @@ certainty_split <- function(design, data) {
     data <- drop_na_rows(data, bad, design$na_rm,
                          paste0("a missing `", design$above, "`"))
     keep <- keep[!bad]
-    v <- data[[design$above]]
+    v <- plain_number(data[[design$above]])
   }
   take <- which(v >= design$threshold)
   list(data = data, keep = keep, take = take,

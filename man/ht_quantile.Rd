@@ -142,8 +142,14 @@ the estimate, the interval and the standard error equal those of
 whose interval is also centred on \code{F(q)} rather than on \code{p}. They differ
 in these places:
 \itemize{
-\item At the largest sampled value survey gives an interval of no width and a
-standard error of 0, where \code{ht_quantile()} gives none.
+\item Where \code{F(q)} has an estimated variance of 0, survey gives an interval of
+no width and a standard error of 0, and \code{ht_quantile()} gives none. That
+happens at the largest sampled value, where the sampled rows of every
+stratum lie wholly to one side of the estimate, as when the median falls
+between two strata whose values do not overlap, and where every cluster
+has the same share of its rows at or below it. A certainty design that
+takes the largest values of \code{y} itself keeps the standard error of 0 for
+a quantile among them, which is known exactly.
 \item Where the interval for \code{F(q)} passes 0 or 1, survey gives \code{NaN} for
 that end and the standard error, where \code{ht_quantile()} gives \code{NA}.
 \item For a \code{p}, or an end of the interval for \code{F(q)}, below the share of the

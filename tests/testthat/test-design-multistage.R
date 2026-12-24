@@ -591,3 +591,22 @@ test_that("a conditional sample keeps the clusters it was drawn from", {
   edited$.prob[1] <- edited$.prob[1] / 2
   expect_error(ht_total(edited, "y"), "differ from the inclusion probabilities")
 })
+
+test_that("a floor whose total passes 2^31 is refused in words", {
+  expect_error(design_multistage("g", 50000, 2e9, min_per_cluster = 43000),
+               "needs at least 2150000000 rows", fixed = TRUE)
+})
+
+test_that("clusters of one row each keep the analytic variance", {
+  f <- data.frame(y = c(3, 9, 4, 12, 7, 1, 8), cl = 1:7)
+  for (a in c(4, 7)) {
+    s <- draw(f, design_multistage("cl", a, a), seed = 1, weights = TRUE)
+    t <- ht_total(s, "y", variance = "analytic")
+    # A simple random sample of rows, by another name.
+    expect_equal(t$variance, 49 * (1 / a - 1 / 7) * stats::var(s$y))
+    if (requireNamespace("survey", quietly = TRUE)) {
+      v <- survey::svytotal(~y, as_svydesign(s))
+      expect_equal(as.numeric(survey::SE(v)), t$se)
+    }
+  }
+})

@@ -330,6 +330,9 @@ mean_one <- function(parts, estimator, variance, level, df, ci_method,
 
   denom <- if (estimator == "hajek") n_hat else N
   est <- sum(yv / pi_i) / denom
+  if (estimator == "ht" && parts$proportion && all(yv == 1)) {
+    est <- exact_one(est)
+  }
 
   # Linearise: the variance of a ratio is the variance of a total of residuals.
   # For the HT mean there is no denominator to vary, so the residual is just y.
@@ -360,6 +363,17 @@ mean_one <- function(parts, estimator, variance, level, df, ci_method,
   out$n_missing <- 0L
   list(result = out, z = z, domain = NULL)
 }
+
+#' An estimate within rounding of 1, as exactly 1
+#'
+#' A Horvitz-Thompson mean of a `y` that is 1 in every sampled row is
+#' `sum(1 / pi) / N`, which for a fixed-size design is 1 in exact arithmetic
+#' and comes out a rounding error either side of it. The interval of a
+#' proportion of exactly 1 is a different one, so the two must not depend on
+#' the rounding.
+#'
+#' @noRd
+exact_one <- function(est) if (isTRUE(abs(est - 1) < 1e-9)) 1 else est
 
 #' The Hajek mean over the rows with `y` present
 #'
@@ -470,6 +484,23 @@ constant_note <- function(value, proportion, domains = NULL) {
            "its Hajek mean has",
          " an estimated variance of 0 and an interval with no width, though ",
          "rows the sample did not draw may differ.")
+}
+
+#' Why a total, or a contrast, of a constant `y` has a variance of 0
+#'
+#' `domains` holds the labels of the domains a contrast weighs.
+#'
+#' @noRd
+flat_note <- function(value = NULL, domains = NULL) {
+  tail <- paste0("the estimated variance is 0. The interval has no width, ",
+                 "though rows the sample did not draw may differ.")
+  if (is.null(domains)) {
+    return(paste0("`y` is ", format(value), " in every sampled row, so ",
+                  tail))
+  }
+  paste0("`y` takes one value in every sampled row of ",
+         if (length(domains) > 1L) "each of the domains " else "the domain ",
+         quote_labels(domains), ", so ", tail)
 }
 
 #' Whether a mean is a proportion, for the shape of its interval
@@ -837,7 +868,7 @@ ratio_parts <- function(parts, ratio) {
          "`sample` was drawn from. The ratio estimator needs its total over ",
          "the frame, so name a column of that frame.", call. = FALSE)
   }
-  x_all <- pop[[ratio]]
+  x_all <- plain_number(pop[[ratio]])
   if (!is.numeric(x_all) && !is.logical(x_all)) {
     stop("`ratio` names `", ratio, "`, ", a_class(x_all), " column of ",
          "the frame. Name a numeric column.", call. = FALSE)
@@ -935,7 +966,7 @@ check_several_y <- function(sample, y) {
 #' same estimator for each pair. They are kept in the `vcov` attribute,
 #' which vcov() reads. With `by` they are the covariances between the
 #' variables within each domain. Between domains they are `NA`, as in the
-#' vcov() of a `by` table of one variable, or 0 where domains_apart() shows
+#' vcov() of a `by` table of one variable, or 0 where domain_strata() shows
 #' the domains were sampled independently.
 #'
 #' @noRd
@@ -1104,6 +1135,7 @@ stack_estimates <- function(sample, base, parts, what, variance, level, by,
                    by = c(lead, by), lead = lead)
   attr(out, "unavailable") <- base$unavailable
   if (!is.null(aux)) attr(out, "x") <- aux$name
+  out <- record_rows(out)
   nm <- domain_names(out)
   # A proportion's interval is on the scale of `ci_method`, any other
   # variable's on the linear scale; one scale for all is kept as one value.
@@ -1116,10 +1148,11 @@ stack_estimates <- function(sample, base, parts, what, variance, level, by,
     c(scale, "linear")[1]
   }
   attr(out, "n_random") <- stats::setNames(as.integer(unlist(n_random)), nm)
-  attr(out, "vcov") <- if (is.null(by)) {
-    several_vcov(base, fits, variance, nm, ctx)
+  if (is.null(by)) {
+    attr(out, "vcov") <- several_vcov(base, fits, variance, nm, ctx)
   } else {
-    several_vcov_by(base, by, fits, out, variance, nm, ctx)
+    attr(out, "between") <- several_between(base, by, fits, out, variance,
+                                            ctx)
   }
   out
 }
@@ -1186,39 +1219,44 @@ several_vcov <- function(base, fits, variance, nm, ctx) {
   out
 }
 
-#' The covariance matrix of several variables' domain estimates
+#' What the covariances of several variables' domain estimates are built from
 #'
+#' As estimate_by() records it, with `pairs`, a matrix of two row numbers and
+#' the covariance between them for each pair of variables in one domain.
 #' Each pair's sum is run over every domain at once, with the rows of each
 #' domain whether or not they have each `y`; a row without one has a `z` of
 #' 0 for it.
 #'
 #' @noRd
-several_vcov_by <- function(base, by, fits, out, variance, nm, ctx) {
+several_between <- function(base, by, fits, out, variance, ctx) {
   every <- base
   every$respond <- rep(TRUE, nrow(base$sample))
   dom <- domain_keys(every, by)
   v <- out$variance
   codes <- unlist(lapply(fits, function(f) f$dom$levels_in))
-  V <- between_domains(v, codes, domains_apart(every, dom), nm)
-  if (variance == "none") return(V)
+  between <- list(codes = codes, held = domain_strata(every, dom))
+  if (variance == "none") return(between)
   start <- cumsum(c(0L, vapply(fits, function(f) nrow(f$table),
                                integer(1))))
   k <- length(fits)
+  pairs <- list()
   for (a in seq_len(k - 1L)) {
     for (b in seq.int(a + 1L, k)) {
       vs <- domain_variances(every, dom, list(z = fits[[a]]$z + fits[[b]]$z),
                              variance, NULL, ctx)
-      for (j in seq_along(dom$levels_in)) {
-        ra <- start[a] + match(dom$levels_in[j], fits[[a]]$dom$levels_in)
-        rb <- start[b] + match(dom$levels_in[j], fits[[b]]$dom$levels_in)
-        if (is.na(ra) || is.na(rb)) next
-        V[ra, rb] <- V[rb, ra] <- polarised(v[ra], v[rb], out$method[ra],
-                                            out$method[rb],
-                                            function(use) vs[[j]])
-      }
+      ra <- start[a] + match(dom$levels_in, fits[[a]]$dom$levels_in)
+      rb <- start[b] + match(dom$levels_in, fits[[b]]$dom$levels_in)
+      both <- which(!is.na(ra) & !is.na(rb))
+      covs <- vapply(both, function(j) {
+        polarised(v[ra[j]], v[rb[j]], out$method[ra[j]], out$method[rb[j]],
+                  function(use) vs[[j]])
+      }, numeric(1))
+      pairs[[length(pairs) + 1L]] <- cbind(ra[both], rb[both], covs,
+                                           deparse.level = 0)
     }
   }
-  V
+  between$pairs <- do.call(rbind, pairs)
+  between
 }
 
 #' Estimates for each domain, from the whole sample
@@ -1335,51 +1373,55 @@ estimate_by <- function(parts, by, variance, level, df, what,
                    variable = parts$y_name, by = by)
   attr(out, "unavailable") <- parts$unavailable
   if (what == "ratio") attr(out, "x") <- parts$x_name
-  # The beta interval's sample size, kept by domain name rather than by
-  # position so that it still matches after rows are selected.
+  out <- record_rows(out)
+  # The beta interval's sample size, in the order of the recorded rows.
   attr(out, "n_random") <- stats::setNames(
     vapply(dom$idx, function(i) sum(!is_certain(pi_i[i])), integer(1)),
     domain_names(out))
-  attr(out, "vcov") <- between_domains(out$variance, levels_in,
-                                       domains_apart(parts, dom),
-                                       domain_names(out))
+  attr(out, "between") <- list(codes = levels_in,
+                               held = domain_strata(parts, dom))
   if (keep) return(list(table = out, z = est$z, dom = dom))
   out
 }
 
-#' Which pairs of domains a stratified design samples independently
+#' The strata that hold each domain's sampled rows
 #'
 #' Strata are sampled independently, and every variance estimator here sums
 #' over them, so two domains whose sampled rows share no stratum have
-#' estimates with a covariance of exactly 0. Returns a logical matrix over
-#' the codes of `dom$labels`, `TRUE` for such a pair, or `NULL` for a design
-#' other than [design_stratified()], whose covariances between domains are
-#' not known.
+#' estimates with a covariance of exactly 0. Returns the pairs that occur, a
+#' matrix with a domain's code in `dom$labels` and a stratum's in each row,
+#' or `NULL` for a design other than [design_stratified()], whose
+#' covariances between domains are not known.
 #'
 #' @noRd
-domains_apart <- function(parts, dom) {
+domain_strata <- function(parts, dom) {
   if (!inherits(parts$design, "drawn_design_stratified")) return(NULL)
-  k <- length(dom$labels)
   stratum <- as.integer(group_key(parts$units, parts$design$strata))
   # A row with `y` missing under `na_rm = TRUE` is in no domain.
   use <- !is.na(dom$pos)
-  held <- table(factor(dom$key[use], levels = seq_len(k)),
-                factor(stratum[use], levels = seq_len(max(stratum))))
-  shared <- (unclass(held) > 0) %*% t(unclass(held) > 0)
-  shared == 0
+  unique(cbind(dom$key[use], stratum[use], deparse.level = 0))
 }
 
 #' A covariance matrix with the variances of a `by` table's rows
 #'
-#' `codes` are the rows' domain codes. Rows of two domains that
-#' domains_apart() shows were sampled independently get a covariance of 0,
-#' and any other pair `NA`, which estimate_several() fills in where it
-#' estimates a covariance.
+#' `codes` are the rows' domain codes and `held` is domain_strata(). Rows of
+#' two domains that share no stratum get a covariance of 0, and any other
+#' pair `NA`, which estimate_several() fills in where it estimates a
+#' covariance. The matrix is built when vcov() asks for it, since it grows
+#' with the square of the number of domains.
 #'
 #' @noRd
-between_domains <- function(variance, codes, apart, nm) {
+between_domains <- function(variance, codes, held, nm) {
   out <- matrix(NA_real_, length(variance), length(variance))
-  if (!is.null(apart)) out[apart[codes, codes, drop = FALSE]] <- 0
+  if (!is.null(held)) {
+    u <- unique(codes)
+    held <- held[held[, 1L] %in% u, , drop = FALSE]
+    strata <- unique(held[, 2L])
+    has <- matrix(0, length(u), length(strata))
+    has[cbind(match(held[, 1L], u), match(held[, 2L], strata))] <- 1
+    pos <- match(codes, u)
+    out[tcrossprod(has)[pos, pos, drop = FALSE] == 0] <- 0
+  }
   diag(out) <- variance
   dimnames(out) <- list(nm, nm)
   out
@@ -1442,6 +1484,12 @@ domain_keys <- function(parts, by) {
     pop_key <- NULL
     labels <- group_label(levels(k))
   }
+  # The same labels with numbers as as.character() writes them, 1e+05, which
+  # `contrast` may use.
+  first <- match(seq_along(labels), key)
+  spelt <- group_label(do.call(paste, c(unname(lapply(by, function(b) {
+    as.character(parts$sample[[b]])[first]
+  })), sep = "\r")))
   # Rows with `y` missing, left out by `na_rm = TRUE`, belong to no domain,
   # so each domain is the rows of its `by` values with `y` present.
   use <- parts$respond %||% rep(TRUE, length(key))
@@ -1461,7 +1509,7 @@ domain_keys <- function(parts, by) {
     out
   }
   list(by = by, key = key, pop_key = pop_key, pop_pos = pop_pos,
-       labels = labels, levels_in = levels_in, blank = blank, pos = pos,
+       labels = labels, spelt = spelt, levels_in = levels_in, blank = blank, pos = pos,
        idx = unname(idx),
        aligned = !is.null(pop_key) && identical(pop_key[parts$rows], key))
 }
@@ -1587,6 +1635,9 @@ domain_estimates <- function(parts, dom, what, estimator) {
     denom <- if (estimator == "hajek") sum(1 / pi_i[i]) else size[j]
     est[j] <- total / denom
     in_d <- yv[i]
+    if (estimator == "ht" && isTRUE(parts$proportion) && all(in_d == 1)) {
+      est[j] <- exact_one(est[j])
+    }
     if (estimator == "hajek" && all(in_d == in_d[1])) {
       constant[j] <- TRUE
       est[j] <- in_d[1]
@@ -1739,6 +1790,14 @@ estimate_contrast <- function(parts, dom, est, contrast, variance, level, df,
                                                parts$y_name)),
                       collapse = " ")
   }
+  flat <- vapply(dom$idx[used], function(i) {
+    all(parts$y[i] == parts$y[i][1])
+  }, logical(1))
+  if (identical(out$variance, 0) && all(flat) && is.null(parts$ratio) &&
+      any(!is_certain(parts$pi[unlist(dom$idx[used])]))) {
+    out$note <- paste(c(out$note, flat_note(domains = labels)),
+                      collapse = " ")
+  }
   out$weights <- stats::setNames(w[used], labels)
   out$estimates <- stats::setNames(est$est[used], labels)
   out$what <- what
@@ -1790,6 +1849,7 @@ contrast_weights <- function(contrast, dom, y_name = NULL) {
   }
   shown <- dom$labels[dom$levels_in]
   at <- match(nm, shown)
+  at[is.na(at)] <- match(nm[is.na(at)], dom$spelt[dom$levels_in])
   if (anyNA(at)) {
     miss <- nm[is.na(at)]
     several <- length(miss) > 1L
@@ -1813,6 +1873,13 @@ contrast_weights <- function(contrast, dom, y_name = NULL) {
          if (several) "are not domains" else "is not a domain", " of `by`. ",
          "Name the weights after the domains, which are ",
          ticks(utils::head(shown, 5L)), more_text(shown), ".", call. = FALSE)
+  }
+  shared <- nm[nm %in% shown[duplicated(shown)]]
+  if (length(shared)) {
+    stop("`contrast` names ", ticks(shared), ", the label of more than one ",
+         "domain of `by`, since the values of its columns join to the same ",
+         "text. Recode one of the `by` columns so that each domain has a ",
+         "label of its own.", call. = FALSE)
   }
   if (all(contrast == 0)) {
     stop("`contrast` gives every domain a weight of 0. Give at least one ",
@@ -2206,13 +2273,13 @@ finish_prepare <- function(parts) {
 #' @noRd
 read_variable <- function(sample, y, arg, several = FALSE, logical = TRUE) {
   name <- NULL
-  v <- y
+  v <- plain_number(y)
   if (is.character(y) && length(y) == 1L && !is.na(y)) {
     if (!y %in% names(sample)) {
       stop("`sample` has no column `", y, "`.", call. = FALSE)
     }
     name <- y
-    v <- sample[[y]]
+    v <- plain_number(sample[[y]])
     if (!is.numeric(v) && !(logical && is.logical(v))) {
       stop("`", arg, "` names `", y, "`, ", a_class(v), " column of ",
            "`sample`. Name a numeric", if (logical) " or logical",
@@ -2526,6 +2593,7 @@ finish_estimate <- function(est, var_out, parts, level, df, what, class,
               level = level, alternative = alternative, df = df, n = n,
               n_random = sum(!is_certain(parts$pi)),
               ci_scale = ci$scale, design = design_type(parts$design),
+              stratified = in_strata(parts$design),
               deff = if (is.null(y)) NA_real_ else
                 deff_value(v, y, parts$pi, parts$reach, n, what, divide_by),
               method = var_out$method %||% "analytic", note = note,
@@ -2719,8 +2787,68 @@ estimate_names <- function(x) {
 #' Each row's domain, named as `contrast` names it, such as "a . east"
 #' @noRd
 domain_names <- function(x) {
+  rows <- attr(x, "rows")
+  if (!is.null(rows)) {
+    at <- table_rows(x)
+    if (!anyNA(at)) return(rows$names[at])
+  }
   key <- group_key(x, attr(x, "by"))
   group_label(levels(key))[as.integer(key)]
+}
+
+#' Record the rows a `by` table was made with, in its `rows` attribute
+#'
+#' Selecting rows keeps a data frame's attributes, so what the methods read
+#' beside the columns is kept in the order of these rows. `key` holds the
+#' `by` columns, `names` the rows' names and `estimate` the estimates.
+#'
+#' @noRd
+record_rows <- function(out) {
+  by <- attr(out, "by")
+  key <- group_key(out, by)
+  attr(out, "rows") <- list(
+    key = plain_frame(out)[by],
+    names = group_label(levels(key))[as.integer(key)],
+    estimate = out[[attr(out, "what")]])
+  out
+}
+
+#' Which of the recorded rows each row of a `by` table is
+#'
+#' Matched on the values of the `by` columns rather than on their text,
+#' since two domains can share a label. `NA` for a row the table was not
+#' made with. A table saved before rows were recorded is matched by name.
+#'
+#' @noRd
+table_rows <- function(x) {
+  rows <- attr(x, "rows")
+  if (is.null(rows)) {
+    return(match(domain_names(x), names(attr(x, "n_random"))))
+  }
+  key <- group_key2(x, rows$key, attr(x, "by"))
+  match(as.integer(key$x), as.integer(key$table))
+}
+
+#' Refuse a `by` table holding rows of another table
+#'
+#' rbind() keeps the attributes of its first table, so the covariances,
+#' degrees of freedom and level read from them would be the wrong ones for
+#' the rows of the second. A row whose estimate was changed is refused too.
+#'
+#' @noRd
+check_own_rows <- function(x) {
+  rows <- attr(x, "rows")
+  if (is.null(rows)) return(invisible(x))
+  at <- table_rows(x)
+  if (anyNA(at) || !identical(as.numeric(x[[attr(x, "what")]]),
+                              as.numeric(rows$estimate[at]))) {
+    stop("`object` holds rows that are not those its estimates were made ",
+         "with, as after rbind() of two tables or a change to a column. ",
+         "The degrees of freedom and covariances it carries are for the ",
+         "original rows. Apply the method to each table on its own.",
+         call. = FALSE)
+  }
+  invisible(x)
 }
 
 #' Refuse a `by` table that lost the attributes the methods read
@@ -2813,7 +2941,7 @@ by_ci <- function(x, level) {
   v <- if ("variance" %in% names(x)) x$variance else x$se^2
   scale <- row_scales(x)
   proportion <- scale %in% c("logit", "beta")
-  n <- if (any(proportion)) unname(attr(x, "n_random")[domain_names(x)])
+  n <- if (any(proportion)) unname(attr(x, "n_random")[table_rows(x)])
   if (any(proportion) && (is.null(n) || anyNA(n[proportion]))) {
     stop("`object` does not hold the sample sizes its intervals for a ",
          "proportion need at another level. Estimate again with `level = ",
@@ -2830,13 +2958,13 @@ by_ci <- function(x, level) {
 #' The interval scale of each row of a `by` table
 #'
 #' One value for the whole table, or, for a table of several variables of
-#' which some are proportions, one per row, named by domain_names().
+#' which some are proportions, one per recorded row.
 #'
 #' @noRd
 row_scales <- function(x) {
   scale <- attr(x, "ci_scale") %||% "linear"
   if (length(scale) == 1L) return(rep(scale, nrow(x)))
-  unname(scale[domain_names(x)])
+  unname(scale[table_rows(x)])
 }
 
 #' @export
@@ -2876,22 +3004,46 @@ vcov.drawn_ratio <- function(object, ...) vcov.drawn_ht(object)
 
 # The covariances between domains are not estimated, so the off-diagonal
 # entries are NA, except 0 between domains of a stratified design that share
-# no stratum. A difference of domains needs `contrast`. The table holds its
-# matrix in its `vcov` attribute, with the covariances between several
-# variables within each domain, matched to the rows by name, so that it
-# follows a selection of rows. A table without one, such as one of
-# quantiles, has its variances alone.
+# no stratum. A difference of domains needs `contrast`. A table of domains
+# holds in its `between` attribute what the matrix is built from, and one of
+# several variables without `by` the matrix itself in `vcov`, both in the
+# order of the recorded rows, so that they follow a selection of rows.
 
 #' @export
 vcov.drawn_by <- function(object, ...) {
   check_by_table(object)
+  check_own_rows(object)
   nm <- domain_names(object)
+  at <- table_rows(object)
   full <- attr(object, "vcov")
-  if (!is.null(full) && all(nm %in% rownames(full))) {
-    return(full[nm, nm, drop = FALSE])
+  if (!is.null(full) && !anyNA(at)) {
+    out <- full[at, at, drop = FALSE]
+    dimnames(out) <- list(nm, nm)
+    return(out)
   }
   v <- if ("variance" %in% names(object)) object$variance else object$se^2
-  between_domains(v, seq_along(v), NULL, nm)
+  between <- attr(object, "between")
+  if (is.null(between) || anyNA(at)) {
+    return(between_domains(v, seq_along(v), NULL, nm))
+  }
+  out <- between_domains(v, between$codes[at], between$held, nm)
+  pairs <- between$pairs
+  if (!is.null(pairs)) {
+    # Each recorded pair, wherever its two rows are among those selected.
+    where <- split(seq_along(at), factor(at, seq_along(between$codes)))
+    for (r in which(lengths(where[pairs[, 1L]]) > 0L &
+                    lengths(where[pairs[, 2L]]) > 0L)) {
+      a <- where[[pairs[r, 1L]]]
+      b <- where[[pairs[r, 2L]]]
+      out[a, b] <- out[b, a] <- pairs[r, 3L]
+    }
+  }
+  # A row selected twice covaries with itself by its variance.
+  for (r in unique(at[duplicated(at)])) {
+    twice <- which(at == r)
+    out[twice, twice] <- v[twice[1L]]
+  }
+  out
 }
 
 #' @export
@@ -2921,6 +3073,7 @@ confint.drawn_ratio <- function(object, parm, level = object$level, ...) {
 confint.drawn_by <- function(object, parm, level = attr(object, "level"),
                              ...) {
   check_by_table(object)
+  check_own_rows(object)
   check_ci_level(level)
   ci <- by_ci(object, level)
   ci_matrix(ci[, 1], ci[, 2], domain_names(object), level,
@@ -3027,6 +3180,7 @@ tidy.drawn_by <- function(x, conf.int = FALSE,
   check_by_table(x)
   what <- attr(x, "what")
   ci <- if (isTRUE(conf.int)) {
+    check_own_rows(x)
     check_ci_level(conf.level, "conf.level")
     by_ci(x, conf.level)
   }
@@ -3042,5 +3196,12 @@ tidy.drawn_by <- function(x, conf.int = FALSE,
   }
   out <- tidy_frame(term, x[[what]], x$se, ci)
   if (!length(by)) return(out)
+  clash <- intersect(by, names(out))
+  if (length(clash)) {
+    stop("`by` names ", paste0("`", clash, "`", collapse = ", "), ", which ",
+         "tidy() uses for its own column. Rename ",
+         if (length(clash) > 1L) "them" else "it", " in `sample` before ",
+         "estimating.", call. = FALSE)
+  }
   cbind(plain_frame(x)[by], out)
 }

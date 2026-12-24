@@ -682,3 +682,17 @@ test_that("a frame with the column plot() tags rows with is refused", {
   names(pop)[3] <- "tag"
   expect_invisible(plot(design_simple(n = 5), pop, seed = 1))
 })
+
+test_that("the probability view takes a log axis", {
+  f <- tempfile(fileext = ".pdf")
+  grDevices::pdf(f)
+  on.exit({
+    grDevices::dev.off()
+    unlink(f)
+  })
+  d <- data.frame(g = rep(1:2, c(10, 90)))
+  expect_no_warning(plot(design_stratified("g", n = 6), d,
+                         type = "probability", log = "y"))
+  # The floor is below the lowest probability.
+  expect_lt(10^graphics::par("usr")[3], 5 / 90)
+})

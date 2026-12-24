@@ -275,3 +275,84 @@ test_that("text of unknown encoding is keyed by its bytes", {
     expect_equal(unname(by_svy$se[match(keyed, by_svy$site)]), tot$se)
   })
 })
+
+test_that("the parts of a Period or an Interval keep keys apart", {
+  d <- data.frame(id = 1:12)
+  d$p <- lubridate::minutes(rep(c(10, 2, 3), 4))
+  d$v <- lubridate::interval(as.Date("2024-01-01") + rep(1:3, 4),
+                             as.Date("2024-01-02") + rep(1:3, 4))
+  for (col in c("p", "v")) {
+    expect_equal(as.numeric(inclusion_prob(d, design_cluster(col, 1))),
+                 rep(1 / 3, 12), info = col)
+    expect_equal(allocation_table(d, design_stratified(col, 6))$n,
+                 c(2L, 2L, 2L), info = col)
+  }
+  # In order of length, not of text.
+  tab <- allocation_table(d, design_stratified("p", 6))
+  expect_equal(lubridate::period_to_seconds(tab$p), c(120, 180, 600))
+})
+
+test_that("integer64 values are read as numbers, not as bits", {
+  skip_if_not_installed("bit64")
+  id <- bit64::as.integer64(rep(c("7000000000", "-3000000000"), each = 5))
+  d <- data.frame(id = id, k = bit64::as.integer64(1:10))
+  half <- rep(0.5, 10)
+  expect_equal(as.numeric(inclusion_prob(d, design_cluster("id", 1))), half)
+  expect_equal(as.numeric(inclusion_prob(d, design_stratified("id", 5,
+                 allocation = c("7000000000" = 3, "-3000000000" = 2)))),
+               rep(c(0.6, 0.4), each = 5))
+  expect_equal(as.numeric(inclusion_prob(d, design_certainty("k", 8,
+                                                      design_simple(2)))),
+               rep(c(2 / 7, 1), c(7, 3)))
+  plain <- transform(d, k = as.numeric(k))
+  w <- design_weighted("k", 3, method = "systematic")
+  expect_equal(inclusion_prob(d, w), inclusion_prob(plain, w))
+  s <- draw(d, design_simple(6), seed = 1, weights = TRUE)
+  p <- draw(plain, design_simple(6), seed = 1, weights = TRUE)
+  expect_equal(ht_total(s, "k")$total, ht_total(p, "k")$total)
+  expect_equal(ht_quantile(s, "k")$quantile, ht_quantile(p, "k")$quantile)
+  text <- c("-9223372036854775807", "9223372036854775807", "0", "-1",
+            "4294967296", "-4294967296", "123456789012345678", NA,
+            "2147483648", "-2147483648", "1000000000")
+  x <- bit64::as.integer64(text)
+  expect_equal(int64_text(x), text)
+  expect_equal(order(int64_words(x[!is.na(x)])), order(bit64::rank.integer64(
+    x[!is.na(x)])))
+  # Ids that a double cannot tell apart are two clusters.
+  near <- bit64::as.integer64(c("9007199254740992", "9007199254740993"))
+  expect_equal(as.numeric(inclusion_prob(data.frame(id = near),
+                                         design_cluster("id", 1))),
+               c(0.5, 0.5))
+})
+
+test_that("raw keys work, and whole doubles match counts named in full", {
+  d <- data.frame(r = as.raw(rep(1:2, 5)), g = rep(c(1e5, 2e5), 5))
+  expect_equal(nrow(draw(d, design_stratified("r", 2), seed = 1)), 2L)
+  expect_equal(nrow(draw(d, design_systematic(n = 2, order_by = "r"),
+                         seed = 1)), 2L)
+  s <- draw(d, design_stratified("g", allocation = c("100000" = 2,
+                                                     "200000" = 3)), seed = 1)
+  expect_equal(as.integer(table(s$g)), 2:3)
+  # Names as table() and as.character() write them.
+  s <- draw(d, design_stratified("g", allocation = c(table(d$g)) - 2), seed = 1,
+            weights = TRUE)
+  expect_equal(as.integer(table(s$g)), c(3L, 3L))
+  s$y <- 1:6
+  gap <- function(nm) {
+    ht_mean(s, "y", by = "g", contrast = stats::setNames(c(1, -1), nm))$contrast
+  }
+  expect_equal(gap(c("1e+05", "2e+05")), gap(c("100000", "200000")))
+})
+
+test_that("Interval keys keep fractions of a second and missing values", {
+  at <- as.POSIXct("2024-01-01", tz = "UTC") + rep(c(0.25, 0.5), 5)
+  end <- as.POSIXct("2024-01-02", tz = "UTC")
+  d <- data.frame(id = 1:10)
+  d$end <- lubridate::interval(end - 86400, end + rep(c(0.25, 0.5), 5))
+  d$both <- lubridate::interval(at, at + 60)
+  for (col in c("end", "both")) {
+    expect_equal(nrow(draw(d, design_cluster(col, 1), seed = 1)), 5L, info = col)
+  }
+  d$end[1:2] <- lubridate::interval(NA, NA)
+  expect_error(draw(d, design_stratified("end", 4)), "missing stratum key")
+})
